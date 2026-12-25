@@ -1,0 +1,179 @@
+#include "loader.hpp"
+#include "http.hpp"
+#include "text.hpp"
+#include "url.hpp"
+#include <algorithm>
+#include <new>
+
+namespace {
+// Limites adaptées à la mémoire de l'ancienne 3DS.
+const size_t kMaxHtml = 1024 * 1024;
+const size_t kMaxCss = 1536 * 1024;       // par feuille
+const size_t kMaxCssTotal = 2048 * 1024;  // toutes les feuilles d'une page
+const int kMaxSheets = 4;
+const size_t kMaxImageBytes = 768 * 1024;
+const size_t kImageBudget = 3 * 1024 * 1024;  // pixels décodés, par page
+
+std::string metaCharset(const std::string& html) {
+    std::string head = text::lower(html.substr(0, 4096));
+    size_t p = head.find("charset=");
+    if (p == std::string::npos) return "";
+    p += 8;
+    while (p < head.size() && (head[p] == '"' || head[p] == '\'')) p++;
+    size_t e = p;
+    while (e < head.size() && (isalnum((unsigned char)head[e]) || head[e] == '-' || head[e] == '_')) e++;
+    return head.substr(p, e - p);
+}
+
+std::string messagePage(const std::string& title, const std::string& detail, const std::string& link) {
+    std::string h = "<title>" + text::escapeHtml(title) + "</title><h2>" + text::escapeHtml(title) +
+                    "</h2><p>" + text::escapeHtml(detail) + "</p>";
+    if (!link.empty()) h += "<p><a href=\"" + text::escapeHtml(link) + "\">Réessayer</a></p>";
+    return h;
+}
+
+void styles(const Node& n, Document& d, const std::string& base, int& sheets, size_t& cssBytes,
+            const std::atomic<bool>& cancel, std::atomic<size_t>& progress, float width) {
+    if (cancel) return;
+    if (n.tag == "noscript" || n.isText()) return;
+    if (n.tag == "style") d.css.add(n.textContent(), int(width));
+    else if (n.tag == "link" && text::lower(n.get("rel")).find("stylesheet") != std::string::npos &&
+             text::lower(n.get("rel")).find("alternate") == std::string::npos && sheets < kMaxSheets) {
+        std::string media = text::lower(n.get("media"));
+        std::string u = url::resolve(base, n.get("href"));
+        if (media.find("print") == std::string::npos && url::isLoadable(u) && !n.get("href").empty() &&
+            cssBytes < kMaxCssTotal) {
+            sheets++;
+            http::Request r;
+            r.url = u;
+            r.maxBytes = std::min(kMaxCss, kMaxCssTotal - cssBytes);
+            r.cancel = &cancel;
+            r.progress = &progress;
+            http::Response res = http::fetch(r);
+            if (res.ok() && res.status < 400) {
+                cssBytes += res.body.size();
+                d.css.add(res.body, int(width));
+            }
+        }
+    }
+    for (const auto& c : n.children) styles(*c, d, base, sheets, cssBytes, cancel, progress, width);
+}
+}
+
+Loader::Loader(LoadRequest req, const FontMetrics& fm) : req_(std::move(req)), fm_(fm) {
+    if (!worker_.start([this] { run(); })) done_ = true;
+}
+
+Loader::~Loader() {
+    cancel_ = true;
+    worker_.join();
+}
+
+std::shared_ptr<Document> Loader::takeDocument() {
+    Lock l(mutex_);
+    std::shared_ptr<Document> d;
+    d.swap(ready_);
+    return d;
+}
+
+std::vector<std::pair<int, std::shared_ptr<Image>>> Loader::takeImages() {
+    Lock l(mutex_);
+    std::vector<std::pair<int, std::shared_ptr<Image>>> v;
+    v.swap(images_);
+    return v;
+}
+
+std::shared_ptr<Document> Loader::build() {
+    auto doc = std::make_shared<Document>();
+    std::string html;
+    doc->url = req_.url;
+    bool network = req_.internalHtml.empty();
+    if (!network) html = req_.internalHtml;
+    else {
+        http::Request r;
+        r.url = url::withoutFragment(req_.url);
+        r.post = req_.post;
+        r.postData = req_.postData;
+        r.maxBytes = kMaxHtml;
+        r.cancel = &cancel_;
+        r.progress = &progress_;
+        http::Response res = http::fetch(r);
+        if (cancel_) return nullptr;
+        if (!res.ok()) {
+            html = messagePage("Page inaccessible", res.error, req_.url);
+            network = false;
+        } else {
+            std::string frag = url::fragment(req_.url);
+            doc->url = res.finalUrl + (frag.empty() ? "" : "#" + frag);
+            const std::string& ct = res.contentType;
+            if (ct.find("image/") == 0) {
+                html = "<body><img src=\"" + text::escapeHtml(res.finalUrl) + "\"></body>";
+            } else if (ct.empty() || ct.find("html") != std::string::npos) {
+                std::string cs = res.charset.empty() ? metaCharset(res.body) : res.charset;
+                html = text::toUtf8(res.body, cs);
+            } else if (ct.find("text/") == 0 || ct.find("json") != std::string::npos ||
+                       ct.find("xml") != std::string::npos) {
+                html = "<pre>" + text::escapeHtml(text::toUtf8(res.body, res.charset)) + "</pre>";
+            } else {
+                html = messagePage("Contenu non pris en charge", ct, "");
+            }
+            if (res.truncated) html += "<p><b>[Page trop longue : suite non chargée]</b></p>";
+            if (html.empty())
+                html = messagePage("Page vide", "Code HTTP " + std::to_string(res.status), req_.url);
+        }
+    }
+    doc->dom = parseHtml(html);
+    doc->collect();
+    if (req_.layout.authorStyles) {
+        int sheets = 0;
+        size_t cssBytes = 0;
+        styles(*doc->dom, *doc, doc->url, sheets, cssBytes, cancel_, progress_, req_.layout.width);
+    } else {
+        doc->css = StyleSheet();
+    }
+    if (doc->title.empty()) doc->title = doc->url;
+    doc->layout(req_.layout, fm_);
+    return cancel_ ? nullptr : doc;
+}
+
+void Loader::run() {
+    bool published = false;
+    try {
+        std::shared_ptr<Document> doc = build();
+        std::vector<std::string> urls;
+        if (doc) {
+            for (const auto& i : doc->images) urls.push_back(i.url);
+            Lock l(mutex_);
+            ready_ = doc;
+            published = true;
+        }
+        doc.reset();  // à partir d'ici la page appartient à l'interface
+        size_t used = 0;
+        for (size_t i = 0; i < urls.size() && !cancel_ && req_.layout.showImages; i++) {
+            http::Request r;
+            r.url = urls[i];
+            r.maxBytes = kMaxImageBytes;
+            r.cancel = &cancel_;
+            r.progress = &progress_;
+            http::Response res = http::fetch(r);
+            if (!res.ok() || res.truncated || res.status >= 400) continue;
+            std::shared_ptr<Image> img = decodeImage(res.body, 392, 512);
+            if (!img || used + img->rgba.size() > kImageBudget) continue;
+            used += img->rgba.size();
+            Lock l(mutex_);
+            images_.emplace_back(int(i), img);
+        }
+    } catch (const std::bad_alloc&) {
+        // Page déjà affichée : on renonce seulement aux images restantes.
+        if (published) { done_ = true; return; }
+        auto doc = std::make_shared<Document>();
+        doc->url = req_.url;
+        doc->title = "Mémoire insuffisante";
+        doc->dom = parseHtml(messagePage("Mémoire insuffisante",
+            "Cette page est trop lourde pour la console. Fermez des onglets ou désactivez les images.", ""));
+        doc->layout(req_.layout, fm_);
+        Lock l(mutex_);
+        ready_ = doc;
+    }
+    done_ = true;
+}

@@ -1,0 +1,557 @@
+// Cycle de vie : onglets, navigation, chargements et interactions.
+#include "app.hpp"
+#include "layout_const.hpp"
+#include "../core/http.hpp"
+#include "../core/text.hpp"
+#include "../core/url.hpp"
+#include <algorithm>
+#include <cmath>
+
+using namespace ui;
+
+App::App(Platform& pf, const std::string& dataDir) : pf_(pf), store_(dataDir) {
+    newTab(store_.settings.home);
+}
+
+App::~App() {
+    // Annule tout avant d'attendre, pour quitter vite.
+    for (auto& t : tabs_) if (t->loader) t->loader->cancel();
+    for (auto& l : retired_) l->cancel();
+}
+
+LayoutOptions App::layoutOptions() const {
+    LayoutOptions o;
+    static const float sizes[3] = {12, 14, 17};
+    o.baseSize = sizes[store_.settings.textSize];
+    o.authorStyles = store_.settings.styles;
+    o.showImages = store_.settings.images;
+    return o;
+}
+
+std::string App::homeHtml() const {
+    const SearchEngine& e = kEngines[store_.settings.engine];
+    std::string h = "<title>Accueil</title><body><center><h1>Nomade</h1>"
+                    "<p><small>Recherche avec " + std::string(e.name) + "</small></p>"
+                    "<form action=\"" + e.action + "\"><input name=\"" + e.field +
+                    "\" placeholder=\"Rechercher…\"> <button>Chercher</button></form></center>";
+    if (!store_.bookmarks.empty()) {
+        h += "<h3>Favoris</h3><ul>";
+        for (const Bookmark& b : store_.bookmarks)
+            h += "<li><a href=\"" + text::escapeHtml(b.url) + "\">" + text::escapeHtml(b.title) + "</a></li>";
+        h += "</ul>";
+    }
+    return h;
+}
+
+void App::retire(std::unique_ptr<Loader> l) {
+    if (!l) return;
+    l->cancel();
+    retired_.push_back(std::move(l));
+}
+
+void App::load(Tab& t, const std::string& url, bool post, const std::string& postData) {
+    retire(std::move(t.loader));
+    LoadRequest r;
+    r.url = url;
+    r.post = post;
+    r.postData = postData;
+    r.layout = layoutOptions();
+    if (url == "about:home") r.internalHtml = homeHtml();
+    else if (text::startsWith(url, "about:")) r.internalHtml = "<title>Page vide</title>";
+    t.loader.reset(new Loader(std::move(r), pf_));
+    t.imagesPending = false;
+}
+
+void App::navigate(Tab& t, const std::string& url, bool push, bool post, const std::string& postData) {
+    if (url.empty()) return;
+    if (!url::isLoadable(url)) { toast("Adresse non prise en charge"); return; }
+    if (t.pos >= 0) { t.history[t.pos].x = t.x; t.history[t.pos].y = t.y; }
+    std::string frag = url::fragment(url);
+    // Simple ancre dans la page courante : rien à télécharger.
+    bool samePage = !post && !frag.empty() && t.doc &&
+                    url::withoutFragment(url) == url::withoutFragment(t.doc->url);
+    if (push) {
+        t.history.resize(t.pos + 1);
+        t.history.push_back({url, 0, 0});
+        if (t.history.size() > 50) t.history.erase(t.history.begin());
+        t.pos = t.history.size() - 1;
+        t.restoreY = -1;
+    }
+    clearSelection();
+    if (samePage) {
+        retire(std::move(t.loader));
+        t.doc->url = url;
+        if (&t == &tab()) scrollTo(frag);
+        return;
+    }
+    t.anchor = frag;
+    load(t, url, post, postData);
+}
+
+void App::open(const std::string& url) { navigate(tab(), url, true); }
+
+void App::back(int delta) {
+    Tab& t = tab();
+    int target = t.pos + delta;
+    if (target < 0 || target >= int(t.history.size())) return;
+    t.history[t.pos].x = t.x;
+    t.history[t.pos].y = t.y;
+    t.pos = target;
+    clearSelection();
+    Entry e = t.history[target];
+    if (t.doc && url::withoutFragment(e.url) == url::withoutFragment(t.doc->url) &&
+        (!url::fragment(e.url).empty() || !url::fragment(t.doc->url).empty())) {
+        retire(std::move(t.loader));
+        t.doc->url = e.url;
+        t.x = e.x;
+        t.y = e.y;
+        clampView();
+        return;
+    }
+    t.anchor.clear();
+    t.restoreY = e.y;
+    load(t, e.url, false, "");
+}
+
+void App::stop() {
+    if (!tab().loader) return;
+    retire(std::move(tab().loader));
+}
+
+void App::reload() {
+    Tab& t = tab();
+    if (t.pos < 0) return;
+    t.restoreY = t.y;
+    load(t, t.history[t.pos].url, false, "");
+}
+
+void App::newTab(const std::string& url) {
+    if (int(tabs_.size()) >= store_.settings.maxTabs) { toast("Nombre maximal d'onglets atteint"); return; }
+    tabs_.emplace_back(new Tab);
+    current_ = tabs_.size() - 1;
+    tab().lastUsed = frame_;
+    clearSelection();
+    navigate(tab(), url, true);
+    discardBackgroundPages();
+}
+
+void App::selectTab(int i) {
+    tab().lastUsed = frame_;
+    current_ = i;
+    tab().lastUsed = frame_;
+    clearSelection();
+    velX_ = velY_ = 0;
+    // La page a été libérée pour économiser la mémoire : on la recharge.
+    if (!tab().doc && !tab().loader && tab().pos >= 0) {
+        tab().restoreY = tab().y;
+        load(tab(), tab().history[tab().pos].url, false, "");
+    }
+    discardBackgroundPages();
+}
+
+void App::closeTab(int i) {
+    retire(std::move(tabs_[i]->loader));
+    tabs_.erase(tabs_.begin() + i);
+    clearSelection();
+    if (tabs_.empty()) { current_ = 0; newTab(store_.settings.home); return; }
+    if (current_ > i || current_ >= int(tabs_.size())) current_--;
+    selectTab(std::max(0, current_));
+}
+
+// Trois pages au plus restent en mémoire.
+void App::discardBackgroundPages() {
+    const int kKeep = 3;
+    for (;;) {
+        int loaded = 0;
+        Tab* oldest = nullptr;
+        for (auto& t : tabs_) {
+            if (!t->doc && !t->loader) continue;
+            loaded++;
+            if (t.get() != &tab() && (!oldest || t->lastUsed < oldest->lastUsed)) oldest = t.get();
+        }
+        if (loaded <= kKeep || !oldest) return;
+        retire(std::move(oldest->loader));
+        oldest->doc.reset();
+    }
+}
+
+void App::relayout(Tab& t) {
+    if (!t.doc) return;
+    // Repère le premier mot visible en comptant depuis la fin : les images
+    // chargées plus haut ne changent pas ce compte.
+    int fromEnd = -1;
+    float offset = 0;
+    if (t.y > 8) {
+        int after = 0;
+        for (int i = int(t.doc->items.size()) - 1; i >= 0; i--) {
+            const Item& it = t.doc->items[i];
+            if (it.type != ItemType::Text) continue;
+            if (it.y + it.h < t.y) break;
+            fromEnd = after++;
+            offset = it.y - t.y;
+        }
+    }
+    t.doc->layout(layoutOptions(), pf_);
+    if (fromEnd >= 0) {
+        int after = 0;
+        for (int i = int(t.doc->items.size()) - 1; i >= 0; i--) {
+            const Item& it = t.doc->items[i];
+            if (it.type != ItemType::Text) continue;
+            if (after++ == fromEnd) { t.y = it.y - offset; break; }
+        }
+    }
+    if (&t == &tab()) { clearSelection(); clampView(); }
+}
+
+void App::poll() {
+    for (auto& tp : tabs_) {
+        Tab& t = *tp;
+        if (!t.loader) continue;
+        std::shared_ptr<Document> d = t.loader->takeDocument();
+        if (d) {
+            t.doc = d;
+            t.x = 0;
+            t.y = 0;
+            if (t.pos >= 0) t.history[t.pos].url = d->url;
+            if (&t == &tab()) {
+                clearSelection();
+                velX_ = velY_ = 0;
+                if (!t.anchor.empty()) scrollTo(t.anchor);
+                else if (t.restoreY > 0) t.y = t.restoreY;
+                clampView();
+            }
+        }
+        for (auto& img : t.loader->takeImages()) {
+            if (t.doc && img.first < int(t.doc->images.size())) {
+                t.doc->images[img.first].image = img.second;
+                t.imagesPending = true;
+            }
+        }
+        bool done = t.loader->done();
+        // Regroupe les arrivées d'images pour ne pas remettre en page sans cesse.
+        if (t.imagesPending && (done || frame_ % 45 == 0) && !(&t == &tab() && (selA_ >= 0 || touching_))) {
+            relayout(t);
+            t.imagesPending = false;
+        }
+        if (done && !t.imagesPending) t.loader.reset();
+    }
+    for (size_t i = 0; i < retired_.size();) {
+        if (retired_[i]->done()) retired_.erase(retired_.begin() + i);
+        else i++;
+    }
+}
+
+bool App::loading() const {
+    for (const auto& t : tabs_) if (t->loader) return true;
+    return false;
+}
+
+void App::clampView() {
+    Tab& t = tab();
+    if (!t.doc) { t.x = t.y = 0; return; }
+    float w = viewW(), h = viewH();
+    if (t.doc->contentWidth <= w) t.x = -(w - t.doc->contentWidth) / 2;
+    else t.x = std::max(0.0f, std::min(t.x, t.doc->contentWidth - w));
+    t.y = std::max(0.0f, std::min(t.y, std::max(0.0f, t.doc->height - h)));
+}
+
+void App::setZoom(float z) {
+    Tab& t = tab();
+    z = std::max(0.5f, std::min(3.0f, z));
+    float cx = t.x + viewW() / 2, cy = t.y + viewH() / 2;
+    t.zoom = z;
+    t.x = cx - viewW() / 2;
+    t.y = cy - viewH() / 2;
+    clampView();
+}
+
+void App::scrollTo(const std::string& anchor) {
+    if (!doc()) return;
+    auto it = doc()->anchors.find(anchor);
+    if (it != doc()->anchors.end()) tab().y = it->second;
+    else if (anchor == "top") tab().y = 0;
+    clampView();
+}
+
+void App::cycleMode() {
+    mode_ = mode_ == Mode::Scroll ? Mode::Select : mode_ == Mode::Select ? Mode::Zoom : Mode::Scroll;
+    clearSelection();
+    velX_ = velY_ = 0;
+    touching_ = false;
+}
+
+void App::urlKeyboard() {
+    Tab& t = tab();
+    std::string cur = t.pos >= 0 ? t.history[t.pos].url : "";
+    if (text::startsWith(cur, "about:")) cur.clear();
+    std::string out;
+    if (!pf_.keyboard("Adresse ou recherche", cur, false, clipboard_, out)) return;
+    const SearchEngine& e = kEngines[store_.settings.engine];
+    navigate(t, url::fromInput(out, std::string(e.action) + "?" + e.field + "="), true);
+}
+
+void App::toolbarTap(float x) {
+    velX_ = velY_ = 0;
+    if (x < kForwardX) back(-1);
+    else if (x < kUrlX) back(1);
+    else if (x < kModeX) {
+        if (x >= kModeX - 26) { if (tab().loader) stop(); else reload(); }
+        else urlKeyboard();
+    } else if (x < kMenuX) cycleMode();
+    else openPanel(Panel::Menu);
+}
+
+void App::submit(int form, int button) {
+    Document* d = doc();
+    if (!d || form < 0) return;
+    std::string data;
+    for (size_t i = 0; i < d->controls.size(); i++) {
+        const Control& c = d->controls[i];
+        if (c.form != form || c.name.empty()) continue;
+        if (c.type == ControlType::Button) continue;
+        if (c.type == ControlType::Submit && int(i) != button) continue;
+        if ((c.type == ControlType::Checkbox || c.type == ControlType::Radio) && !c.checked) continue;
+        std::string v = c.value;
+        if (c.type == ControlType::Select) {
+            if (c.options.empty()) continue;
+            v = c.options[c.selected].first;
+        }
+        if (!data.empty()) data += '&';
+        data += url::encode(c.name) + "=" + url::encode(v);
+    }
+    const Form& f = d->forms[form];
+    if (f.post) {
+        std::string action = url::withoutFragment(f.action);
+        navigate(tab(), action, true, true, data);
+    } else {
+        std::string action = f.action.substr(0, f.action.find_first_of("?#"));
+        navigate(tab(), data.empty() ? action : action + "?" + data, true);
+    }
+}
+
+void App::activateControl(int index) {
+    Document* d = doc();
+    Control& c = d->controls[index];
+    switch (c.type) {
+    case ControlType::Checkbox: c.checked = !c.checked; break;
+    case ControlType::Radio:
+        for (Control& o : d->controls)
+            if (o.type == ControlType::Radio && o.form == c.form && o.name == c.name) o.checked = false;
+        c.checked = true;
+        break;
+    case ControlType::Submit: submit(c.form, index); break;
+    case ControlType::Select:
+        choiceControl_ = index;
+        openPanel(Panel::Choices);
+        break;
+    default: {
+        std::string out;
+        bool password = c.type == ControlType::Password;
+        if (!pf_.keyboard(c.label.empty() ? c.name : c.label, c.value, password, clipboard_, out)) return;
+        c.value = out;
+        // Comme la touche Entrée : un formulaire à champ unique part aussitôt.
+        int fields = 0, button = -1;
+        for (size_t i = 0; i < d->controls.size(); i++) {
+            const Control& o = d->controls[i];
+            if (o.form != c.form) continue;
+            if (o.type == ControlType::Text || o.type == ControlType::Password ||
+                o.type == ControlType::TextArea) fields++;
+            if (o.type == ControlType::Submit && button < 0) button = i;
+        }
+        if (c.type == ControlType::Text && fields == 1 && c.form >= 0) submit(c.form, button);
+    }
+    }
+}
+
+// Active le lien ou le champ le plus proche du point touché.
+void App::tap(float px, float py) {
+    Document* d = doc();
+    if (!d) return;
+    float best = 7 / tab().zoom;
+    const Item* hit = nullptr;
+    for (const Item& it : d->items) {
+        if (it.link < 0 && it.type != ItemType::Control) continue;
+        float dx = std::max({it.x - px, 0.0f, px - (it.x + it.w)});
+        float dy = std::max({it.y - py, 0.0f, py - (it.y + it.h)});
+        float dist = std::sqrt(dx * dx + dy * dy);
+        if (dist < best) { best = dist; hit = &it; if (dist == 0) break; }
+    }
+    if (!hit) return;
+    if (hit->type == ItemType::Control) activateControl(hit->ref);
+    else navigate(tab(), d->links[hit->link], true);
+}
+
+int App::textItemAt(float px, float py) const {
+    const Document* d = tab().doc.get();
+    if (!d) return -1;
+    float best = 1e9f;
+    int hit = -1;
+    for (size_t i = 0; i < d->items.size(); i++) {
+        const Item& it = d->items[i];
+        if (it.type != ItemType::Text) continue;
+        float dx = std::max({it.x - px, 0.0f, px - (it.x + it.w)});
+        float dy = std::max({it.y - py, 0.0f, py - (it.y + it.h)});
+        // La ligne touchée l'emporte sur un mot proche d'une autre ligne.
+        float score = dy * 1000 + dx;
+        if (score < best) { best = score; hit = i; }
+    }
+    return hit;
+}
+
+std::string App::selectedText() const {
+    const Document* d = tab().doc.get();
+    if (!d || selA_ < 0) return "";
+    std::string out;
+    const Item* prev = nullptr;
+    for (int i = std::min(selA_, selB_); i <= std::max(selA_, selB_) && i < int(d->items.size()); i++) {
+        const Item& it = d->items[i];
+        if (it.type != ItemType::Text) continue;
+        if (prev) {
+            if (it.y > prev->y + prev->h + 2) out += '\n';
+            else if (it.spaceBefore || it.y >= prev->y + prev->h - 2) out += ' ';
+        }
+        out += it.text;
+        prev = &it;
+    }
+    return out;
+}
+
+void App::updatePage(const Input& in) {
+    Tab& t = tab();
+    const Settings& s = store_.settings;
+
+    // Boutons physiques
+    static const float speeds[3] = {4, 7, 12};
+    float speed = speeds[s.scrollSpeed];
+    if (std::fabs(in.padY) > 0.15f) { t.y -= in.padY * speed / t.zoom; velY_ = 0; }
+    if (std::fabs(in.padX) > 0.15f) { t.x += in.padX * speed / t.zoom; velX_ = 0; }
+    if (mode_ == Mode::Zoom) {
+        if (in.down & kUp) setZoom(t.zoom + 0.25f);
+        if (in.down & kDown) setZoom(t.zoom - 0.25f);
+    } else {
+        if (in.held & kUp) t.y -= speed / t.zoom;
+        if (in.held & kDown) t.y += speed / t.zoom;
+    }
+    if (in.down & kLeft) t.y -= viewH() * 0.85f;
+    if (in.down & kRight) t.y += viewH() * 0.85f;
+    if (in.down & kZL) setZoom(t.zoom - 0.25f);
+    if (in.down & kZR) setZoom(t.zoom + 0.25f);
+    if (in.down & kL) back(-1);
+    if (in.down & kR) back(1);
+    if (in.down & kB) { if (tab().loader) stop(); else if (selA_ >= 0) clearSelection(); else back(-1); }
+    if (in.down & kY) urlKeyboard();
+    if (in.down & (kX | kStart)) { openPanel(Panel::Menu); return; }
+    if (in.down & kSelect) cycleMode();
+
+    bool pressed = in.touching && !touching_;
+    bool released = !in.touching && touching_;
+    if (pressed) {
+        startX_ = lastX_ = in.tx;
+        startY_ = lastY_ = in.ty;
+        touching_ = true;
+        dragging_ = false;
+        velX_ = velY_ = 0;
+        if (in.ty < kBarH) { touching_ = false; startY_ = -1; toolbarTap(in.tx); touching_ = true; return; }
+    }
+    if (!touching_) {
+        t.x += velX_;
+        t.y += velY_;
+        velX_ *= 0.92f;
+        velY_ *= 0.92f;
+        if (std::fabs(velY_) < 0.3f) velY_ = 0;
+        if (std::fabs(velX_) < 0.3f) velX_ = 0;
+        clampView();
+        return;
+    }
+    if (startY_ < kBarH) {  // geste commencé sur la barre : ignoré jusqu'au relâchement
+        if (released) touching_ = false;
+        clampView();
+        return;
+    }
+    if (std::fabs(lastX_ - startX_) > 6 || std::fabs(lastY_ - startY_) > 6) dragging_ = true;
+
+    float x = in.touching ? in.tx : lastX_, y = in.touching ? in.ty : lastY_;
+    if (in.touching && (std::fabs(x - startX_) > 6 || std::fabs(y - startY_) > 6)) dragging_ = true;
+
+    if (mode_ == Mode::Zoom) {
+        bool onButtons = startY_ >= kZoomBarY;
+        if (pressed && onButtons) {
+            if (x < 60) setZoom(t.zoom - 0.25f);
+            else if (x >= 130 && x < 190) setZoom(t.zoom + 0.25f);
+            else if (x >= 250) setZoom(1);
+        }
+        if (!onButtons) {
+            float ox = 200 - 160 / kOverview;
+            if (pressed) {
+                float maxTop = t.doc ? std::max(0.0f, t.doc->height - (kZoomBarY - kBarH) / kOverview) : 0;
+                overviewY_ = std::max(0.0f, std::min(t.y + viewH() / 2 - (kZoomBarY - kBarH) / kOverview / 2, maxTop));
+                float px = x / kOverview + ox, py = (y - kBarH) / kOverview + overviewY_;
+                // Toucher hors du cadre le recentre sur le point.
+                if (px < t.x || px > t.x + viewW() || py < t.y || py > t.y + viewH()) {
+                    t.x = px - viewW() / 2;
+                    t.y = py - viewH() / 2;
+                }
+            } else if (in.touching) {
+                t.x += (x - lastX_) / kOverview;
+                t.y += (y - lastY_) / kOverview;
+            }
+        }
+    } else {
+        float k = kMirror * t.zoom;
+        float px = x / k + t.x, py = (y - kBarH) / k + t.y;
+        bool onActions = selA_ >= 0 && startY_ >= kActionsY;
+        if (mode_ == Mode::Scroll) {
+            if (in.touching && !pressed && dragging_) {
+                t.x -= (x - lastX_) / k;
+                t.y -= (y - lastY_) / k;
+                velX_ = -(x - lastX_) / k;
+                velY_ = -(y - lastY_) / k;
+            }
+            if (released && !dragging_ && y < kStatusY) {
+                velX_ = velY_ = 0;
+                touching_ = false;
+                tap(px, py);
+                return;
+            }
+        } else if (onActions) {
+            if (released) {
+                std::string sel = selectedText();
+                if (x < 110) { clipboard_ = sel.substr(0, 500); toast("Texte copié"); clearSelection(); }
+                else if (x < 220) {
+                    const SearchEngine& e = kEngines[s.engine];
+                    touching_ = false;
+                    navigate(t, std::string(e.action) + "?" + e.field + "=" + url::encode(sel.substr(0, 200)), true);
+                    return;
+                } else clearSelection();
+            }
+        } else if (in.touching) {
+            // Près des bords, la page défile pour étendre la sélection.
+            if (!pressed && dragging_) {
+                if (y > kStatusY - 14) t.y += 4 / t.zoom;
+                if (y < kBarH + 14) t.y -= 4 / t.zoom;
+                clampView();
+                py = (y - kBarH) / k + t.y;
+            }
+            int i = textItemAt(px, py);
+            if (pressed) selA_ = selB_ = i;
+            else if (i >= 0) selB_ = i;
+        }
+    }
+    lastX_ = x;
+    lastY_ = y;
+    if (released) {
+        touching_ = false;
+        if (std::fabs(velY_) < 2) velY_ = 0;
+        if (std::fabs(velX_) < 2) velX_ = 0;
+    } else if (mode_ != Mode::Scroll) velX_ = velY_ = 0;
+    clampView();
+}
+
+bool App::update(const Input& in) {
+    frame_++;
+    if (toastFrames_ > 0) toastFrames_--;
+    poll();
+    if (panel_ != Panel::None) updatePanel(in);
+    else updatePage(in);
+    return !quit_;
+}

@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Test CSS</title><style>
+:root{--brand:#20456b;--pad:8px;--accent:var(--missing, #ffd166)}
+body{margin:0}
+.nav{display:flex;justify-content:space-between;align-items:center;background:var(--brand);color:#fff;padding:var(--pad) 12px}
+.nav ul{display:flex;gap:12px;list-style:none;margin:0;padding:0}
+.nav a{color:var(--accent);text-decoration:none}
+.cards{display:flex;flex-wrap:wrap;gap:8px;padding:8px}
+.card{flex:1 1 140px;border:1px solid #c0c4cc;padding:6px;background:#f6f7f9}
+.card h3{margin:0 0 4px}
+.side{float:right;width:120px;margin:0 8px 4px 8px;padding:6px;background:#fff3c4;border:2px solid #e0a800}
+p{margin:8px}
+.box{max-width:260px;margin:10px auto;padding:8px;border:1px solid #20456b;text-align:center}
+.btn{display:inline-block;padding:4px 10px;margin:2px;background:#1a56db;color:#fff;border-radius:4px;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px}
+.grid div{background:#e8eefc;text-align:center;padding:calc(var(--pad) / 2)}
+.col{display:flex;flex-direction:column;gap:6px;border-left:4px solid var(--brand);padding-left:8px;margin:8px}
+.clear{clear:both}
+</style>
+<div class="nav"><b>Mon Site</b><ul><li><a href="#a">Accueil</a></li><li><a href="#b">Blog</a></li><li><a href="#c">Contact</a></li></ul></div>
+<div class="cards"><div class="card"><h3>Rapide</h3>Charge vite sur la console.</div><div class="card"><h3>Léger</h3>Peu de mémoire.</div></div>
+<div class="side">Encadré flottant à droite du texte.</div>
+<p>Ce paragraphe doit contourner l'encadré flottant, puis reprendre toute la largeur une fois passé sous lui. On ajoute assez de mots pour que les dernières lignes soient larges à nouveau, comme dans un vrai article de journal en ligne.</p>
+<div class="box clear">Bloc centré à largeur limitée<br><a class="btn" href="#x">Valider</a> <a class="btn" href="#y">Annuler</a></div>
+<div class="grid"><div>Un</div><div>Deux</div><div>Trois</div><div>Quatre</div><div>Cinq</div><div>Six</div></div>
+<div class="col"><span>Colonne A</span><span>Colonne B</span></div>

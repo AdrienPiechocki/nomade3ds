@@ -1,0 +1,3 @@
+body{font-family:sans-serif} .hide,#pub{display:none} .note{background:#fff3c4;color:#5a4200}
+.hdr{background:#20456b;color:#fff;text-align:center} .hdr a{color:#ffd166}
+@media (min-width:800px){ .wide{display:none} } .sr{position:absolute;left:-9999px}

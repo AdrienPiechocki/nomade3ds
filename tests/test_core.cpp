@@ -1,0 +1,112 @@
+// Tests du moteur (sans interface) : « make -C tests ».
+#include "../source/core/document.hpp"
+#include "../source/core/text.hpp"
+#include "../source/core/url.hpp"
+#include <cassert>
+#include <cstdio>
+#include <random>
+
+struct Fixed : FontMetrics {
+    float width(const std::string& s, float size, bool, bool) const override {
+        float n = 0;
+        for (size_t i = 0; i < s.size(); n++) text::nextCodepoint(s, i);
+        return n * size * 0.5f;
+    }
+} fm;
+
+static std::unique_ptr<Document> render(const std::string& html, const std::string& css = "") {
+    std::unique_ptr<Document> d(new Document);
+    d->url = "http://exemple.fr/a/b.html";
+    d->dom = parseHtml(html);
+    d->css.add(css, 400);
+    d->collect();
+    d->layout(LayoutOptions(), fm);
+    return d;
+}
+static std::string words(const Document& d) {
+    std::string s;
+    for (const Item& i : d.items) if (i.type == ItemType::Text) s += i.text + " ";
+    return s;
+}
+
+int main() {
+    const std::string b = "http://exemple.fr/a/b.html?x=1#h";
+    assert(url::resolve(b, "c.html") == "http://exemple.fr/a/c.html");
+    assert(url::resolve(b, "../c") == "http://exemple.fr/c");
+    assert(url::resolve(b, "/d?e=1") == "http://exemple.fr/d?e=1");
+    assert(url::resolve(b, "//autre.fr/z") == "http://autre.fr/z");
+    assert(url::resolve(b, "?q=2") == "http://exemple.fr/a/b.html?q=2");
+    assert(url::resolve(b, "#bas") == "http://exemple.fr/a/b.html?x=1#bas");
+    assert(url::resolve("https://exemple.fr", "x") == "https://exemple.fr/x");
+    assert(url::fromInput("exemple.fr", "S?q=") == "https://exemple.fr");
+    assert(url::fromInput("chats noirs", "S?q=") == "S?q=chats+noirs");
+    assert(url::fromInput("3ds", "S?q=") == "S?q=3ds");
+    assert(!url::isLoadable("javascript:alert(1)"));
+    assert(!url::isLoadable("file:///etc/passwd"));
+
+    assert(text::decodeEntities("a&amp;b &eacute; &#233; &#x41; &#150; &zzz;") == "a&b é é A – &zzz;");
+    assert(text::toUtf8("\xe9\x80", "windows-1252") == "é€");
+
+    assert(words(*render("<p>un<p>deux<ul><li>trois<li>quatre</ul>")) == "un deux • trois • quatre ");
+    assert(words(*render("<script>x</script><style>p{}</style><div hidden>non</div><noscript>oui</noscript>")) == "oui ");
+    assert(words(*render("<p class='a b'>non</p><p id=z>oui</p>", ".a.b{display:none}")) == "oui ");
+    assert(words(*render("<div><p>non</p></div><p>oui</p>", "div > p{display:none}")) == "oui ");
+    assert(words(*render("<p>oui</p>", "@media (min-width:800px){p{display:none}}")) == "oui ");
+    assert(words(*render("<p class='lg:x'>non</p><p>oui</p>", "@layer u{.lg\\:x{display:none}}")) == "oui ");
+    assert(words(*render("<p>oui</p>", "@media (width >= 64rem){p{display:none}}")) == "oui ");
+    assert(words(*render("<p class=m>oui</p>", ".m{display:none} p.m{display:block}")) == "oui ");
+    assert(words(*render("<p class=m id=i>non</p>", ".m{display:none!important} #i{display:block}")) == "");
+    assert(words(*render("<script>non</script>", "script{display:block}")) == "");
+    assert(words(*render("<button type=button>non</button><p>oui</p>")) == "oui ");
+    // Mise en page : positions des boîtes.
+    auto at = [](const Document& d, const char* w) {
+        for (const Item& i : d.items) if (i.type == ItemType::Text && i.text == w) return i;
+        assert(!"mot absent");
+        return Item();
+    };
+    auto row = render("<div id=f><p>a</p><p>b</p></div>", "#f{display:flex;justify-content:space-between}");
+    assert(at(*row, "a").y == at(*row, "b").y && at(*row, "b").x > 350);
+    auto fl = render("<div class=s>s</div><p>texte</p>", ".s{float:left;width:100px}");
+    assert(at(*fl, "texte").x >= 87 && at(*fl, "texte").y < 20);
+    auto gr = render("<div id=g><i>a</i><i>b</i><i>c</i></div>", "#g{display:grid;grid-template-columns:1fr 1fr}");
+    assert(at(*gr, "a").y == at(*gr, "b").y && at(*gr, "c").y > at(*gr, "a").y);
+    auto va = render("<p style='text-transform:uppercase'>ab</p><div>cd</div>",
+                     ":root{--m:calc(10px * 2)} div{margin-left:var(--m)}");
+    assert(at(*va, "AB").x == 4 && at(*va, "cd").x == 4 + 17.5f);
+    auto ib = render("<p>x<br><span>un</span> <span>deux</span></p>", "span{display:inline-block;padding:4px}");
+    assert(at(*ib, "un").y == at(*ib, "deux").y && at(*ib, "un").y > at(*ib, "x").y);
+    auto co = render("<p class=a>a</p>", ".a{width:var(--x);--x:var(--x);margin:calc(1px/0) -999px}");
+    assert(at(*co, "a").x == 4);
+    assert(words(*render("<p>oui</p>", "@media (620px <= width < 1036px){p{display:none}}")) == "oui ");
+    assert(words(*render("<p>non</p>", "@media (300px <= width < 620px){p{display:none}}")) == "");
+    Color col = 0;
+    assert(parseColor("hsl(0, 0%, 100%)", col) && col == 0xffffffff);
+    assert(parseColor("hsl(120deg 100% 25% / 50%)", col) && col == 0x0080007f);
+    assert(parseColor("hsl(240, 100%, 50%)", col) && col == 0x0000ffff);
+    assert(render("<a href='javascript:x()'>a</a>")->links.empty());
+    assert(render("<a href='c'>a</a>")->links[0] == "http://exemple.fr/a/c");
+    auto f = render("<form action=/s method=POST><input name=q value=v><button>Go</button></form>");
+    assert(f->forms[0].post && f->forms[0].action == "http://exemple.fr/s" && f->controls.size() == 2);
+    // Texte blanc sans fond connu : la couleur est ignorée pour rester lisible.
+    assert(render("<p style='color:#fff'>a</p>")->items[0].color == 0);
+    auto wide = render(std::string(5000, 'x'));
+    for (const Item& i : wide->items) assert(i.x >= 0 && i.x + i.w <= 400);
+
+    // Entrées hostiles : ni plantage ni débordement (ASan/UBSan).
+    std::string deep;
+    for (int i = 0; i < 100000; i++) deep += "<div><table><tr><td>";
+    render(deep + "x");
+    const char* bits[] = {"<", ">", "/", "div", "table", "tr", "td", " ", "=", "\"", "'", "a", "href", "&", "#", ";",
+                          "{", "}", ":", "@media", "(", ")", "style", "script", "li", "p", "select", "option", "form",
+                          "input", "img", "src", "float:left;", "display:flex;", "display:grid;", "display:inline-block;",
+                          "grid-template-columns:", "repeat(", "grid-column:span ", "margin:", "padding:", "calc(", "var(--a)",
+                          "--a:", "border:1px solid;", "width:", "flex:1;", "position:absolute;", "-", "%", "px", "em", ".a", "class=a ", "!--", "-->", "display", "none", "width", "\xc3", "\xff", "\n", "9999999"};
+    std::mt19937 rng(1);
+    for (int n = 0; n < 4000; n++) {
+        std::string h, c;
+        for (int k = rng() % 200; k > 0; k--) h += bits[rng() % (sizeof bits / sizeof *bits)];
+        for (int k = rng() % 80; k > 0; k--) c += bits[rng() % (sizeof bits / sizeof *bits)];
+        render(h, c);
+    }
+    puts("Tests du moteur : OK");
+}

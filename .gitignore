@@ -1,0 +1,7 @@
+build/
+*.3dsx
+*.smdh
+*.elf
+host/sim
+host/simdata/
+tests/test_core

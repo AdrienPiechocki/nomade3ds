@@ -1,0 +1,109 @@
+#pragma once
+#include "../core/loader.hpp"
+#include "platform.hpp"
+#include "storage.hpp"
+#include <functional>
+
+enum class Mode { Scroll, Select, Zoom };
+
+class App {
+public:
+    App(Platform& pf, const std::string& dataDir);
+    ~App();
+    bool update(const Input& in);  // faux : quitter
+    void draw(Canvas& c);
+    bool loading() const;
+    void open(const std::string& url);
+
+private:
+    struct Entry { std::string url; float x = 0, y = 0; };
+    struct Tab {
+        std::vector<Entry> history;
+        int pos = -1;
+        std::shared_ptr<Document> doc;
+        std::unique_ptr<Loader> loader;
+        float x = 0, y = 0, zoom = 1;
+        std::string anchor;   // ancre à atteindre à l'arrivée de la page
+        float restoreY = -1;  // position à retrouver (précédent / suivant)
+        bool imagesPending = false;
+        int lastUsed = 0;
+    };
+    enum class Panel { None, Menu, Tabs, Bookmarks, Settings, Choices };
+    struct Row {
+        std::string label, detail;
+        std::function<void()> action, remove;
+        bool enabled = true;
+    };
+
+    Tab& tab() { return *tabs_[current_]; }
+    const Tab& tab() const { return *tabs_[current_]; }
+    Document* doc() { return tab().doc.get(); }
+
+    void navigate(Tab& t, const std::string& url, bool push, bool post = false,
+                  const std::string& postData = "");
+    void load(Tab& t, const std::string& url, bool post, const std::string& postData);
+    void back(int delta);
+    void stop();
+    void reload();
+    void newTab(const std::string& url);
+    void selectTab(int i);
+    void closeTab(int i);
+    void retire(std::unique_ptr<Loader> l);
+    void poll();
+    void relayout(Tab& t);
+    void discardBackgroundPages();
+    LayoutOptions layoutOptions() const;
+    std::string homeHtml() const;
+
+    float viewW() const { return 400 / tab().zoom; }
+    float viewH() const { return 240 / tab().zoom; }
+    void clampView();
+    void setZoom(float z);
+    void scrollTo(const std::string& anchor);
+
+    void openPanel(Panel p);
+    std::vector<Row> rows();
+    void updatePanel(const Input& in);
+    void updatePage(const Input& in);
+    void toolbarTap(float x);
+    void urlKeyboard();
+    void cycleMode();
+    void tap(float px, float py);
+    void activateControl(int index);
+    void submit(int form, int button);
+    int textItemAt(float px, float py) const;
+    std::string selectedText() const;
+    void clearSelection() { selA_ = selB_ = -1; }
+    void toast(const std::string& s) { toast_ = s; toastFrames_ = 150; }
+
+    void drawPage(Canvas& c, float camX, float camY, float scale, float ox, float oy,
+                  float height, bool highlight);
+    void drawToolbar(Canvas& c);
+    void drawPanel(Canvas& c);
+    std::string fit(const std::string& s, float width, float size) const;
+
+    Platform& pf_;
+    Storage store_;
+    std::vector<std::unique_ptr<Tab>> tabs_;
+    std::vector<std::unique_ptr<Loader>> retired_;
+    int current_ = 0;
+    int frame_ = 0;
+    bool quit_ = false;
+    Mode mode_ = Mode::Scroll;
+
+    Panel panel_ = Panel::None;
+    int panelSel_ = 0;
+    float panelScroll_ = 0;
+    int choiceControl_ = -1;
+
+    // Geste au stylet
+    bool touching_ = false, dragging_ = false;
+    float startX_ = 0, startY_ = 0, lastX_ = 0, lastY_ = 0;
+    float velX_ = 0, velY_ = 0;
+    float overviewY_ = 0;  // figé pendant un glisser en mode zoom
+
+    int selA_ = -1, selB_ = -1;
+    std::string clipboard_;
+    std::string toast_;
+    int toastFrames_ = 0;
+};
