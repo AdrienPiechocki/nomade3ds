@@ -45,8 +45,7 @@ void writeFile(const std::string& path, const std::string& content) {
 }
 }
 
-Storage::Storage(const std::string& dir, int defaultLang) : dir_(dir) {
-    settings.lang = defaultLang;
+Storage::Storage(const std::string& dir) : dir_(dir) {
     for (const std::string& l : readLines(dir_ + "/settings.txt")) {
         size_t e = l.find('=');
         if (e == std::string::npos) continue;

@@ -11,7 +11,7 @@ struct Settings {
     int textSize = 1;   // 0 petit, 1 normal, 2 grand
     int maxTabs = 5;    // 2..8
     int scrollSpeed = 1;
-    int lang = 0;       // 0 français, 1 anglais
+    int lang = 1;       // 0 français, 1 anglais
 };
 
 struct Bookmark { std::string url, title; };
@@ -23,7 +23,7 @@ SearchEngine searchEngine(int i);  // adaptés à la langue
 
 class Storage {
 public:
-    explicit Storage(const std::string& dir, int defaultLang = 0);
+    explicit Storage(const std::string& dir);
     Settings settings;
     std::vector<Bookmark> bookmarks;
     void saveSettings() const;

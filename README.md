@@ -11,8 +11,7 @@ Navigateur web homebrew pour Nintendo 3DS, sans JavaScript.
 Réglages, favoris et cookies sont dans `/3ds/nomade3ds/`.
 
 **Langue / Language** : français ou anglais, dans Menu → Paramètres →
-« Langue / Language ». Au premier lancement, la langue de la console est suivie
-(anglais si elle n'est pas en français).
+« Langue / Language ». L'application démarre en anglais.
 
 ## Écrans
 

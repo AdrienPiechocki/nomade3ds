@@ -10,7 +10,7 @@
 
 using namespace ui;
 
-App::App(Platform& pf, const std::string& dataDir) : pf_(pf), store_(dataDir, pf.systemLanguage()) {
+App::App(Platform& pf, const std::string& dataDir) : pf_(pf), store_(dataDir) {
     newTab(store_.settings.home);
 }
 

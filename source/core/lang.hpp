@@ -5,7 +5,7 @@
 enum Language { kFrench = 0, kEnglish = 1 };
 
 inline std::atomic<int>& language() {
-    static std::atomic<int> l{kFrench};
+    static std::atomic<int> l{kEnglish};  // anglais par défaut
     return l;
 }
 

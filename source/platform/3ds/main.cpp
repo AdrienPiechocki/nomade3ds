@@ -45,14 +45,6 @@ void calibrate() {
 }
 
 struct Ctr : Platform {
-    int systemLanguage() override {
-        u8 lang = CFG_LANGUAGE_FR;
-        if (R_SUCCEEDED(cfguInit())) {
-            CFGU_GetSystemLanguage(&lang);
-            cfguExit();
-        }
-        return lang == CFG_LANGUAGE_FR ? kFrench : kEnglish;
-    }
     float width(const std::string& s, float size, bool bold, bool mono) const override {
         if (mono) {
             size_t n = 0;
