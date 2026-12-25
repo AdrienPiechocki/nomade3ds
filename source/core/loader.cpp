@@ -1,3 +1,4 @@
+#include "lang.hpp"
 #include "loader.hpp"
 #include "http.hpp"
 #include "text.hpp"
@@ -28,7 +29,7 @@ std::string metaCharset(const std::string& html) {
 std::string messagePage(const std::string& title, const std::string& detail, const std::string& link) {
     std::string h = "<title>" + text::escapeHtml(title) + "</title><h2>" + text::escapeHtml(title) +
                     "</h2><p>" + text::escapeHtml(detail) + "</p>";
-    if (!link.empty()) h += "<p><a href=\"" + text::escapeHtml(link) + "\">Réessayer</a></p>";
+    if (!link.empty()) h += "<p><a href=\"" + text::escapeHtml(link) + "\">" + tr("Réessayer", "Retry") + "</a></p>";
     return h;
 }
 
@@ -100,7 +101,7 @@ std::shared_ptr<Document> Loader::build() {
         http::Response res = http::fetch(r);
         if (cancel_) return nullptr;
         if (!res.ok()) {
-            html = messagePage("Page inaccessible", res.error, req_.url);
+            html = messagePage(tr("Page inaccessible", "Page unavailable"), res.error, req_.url);
             network = false;
         } else {
             std::string frag = url::fragment(req_.url);
@@ -115,11 +116,11 @@ std::shared_ptr<Document> Loader::build() {
                        ct.find("xml") != std::string::npos) {
                 html = "<pre>" + text::escapeHtml(text::toUtf8(res.body, res.charset)) + "</pre>";
             } else {
-                html = messagePage("Contenu non pris en charge", ct, "");
+                html = messagePage(tr("Contenu non pris en charge", "Unsupported content"), ct, "");
             }
-            if (res.truncated) html += "<p><b>[Page trop longue : suite non chargée]</b></p>";
+            if (res.truncated) html += tr("<p><b>[Page trop longue : suite non chargée]</b></p>", "<p><b>[Page too long: the rest was not loaded]</b></p>");
             if (html.empty())
-                html = messagePage("Page vide", "Code HTTP " + std::to_string(res.status), req_.url);
+                html = messagePage(tr("Page vide", "Empty page"), tr("Code HTTP ", "HTTP code ") + std::to_string(res.status), req_.url);
         }
     }
     doc->dom = parseHtml(html);
@@ -168,9 +169,9 @@ void Loader::run() {
         if (published) { done_ = true; return; }
         auto doc = std::make_shared<Document>();
         doc->url = req_.url;
-        doc->title = "Mémoire insuffisante";
-        doc->dom = parseHtml(messagePage("Mémoire insuffisante",
-            "Cette page est trop lourde pour la console. Fermez des onglets ou désactivez les images.", ""));
+        doc->title = tr("Mémoire insuffisante", "Out of memory");
+        doc->dom = parseHtml(messagePage(tr("Mémoire insuffisante", "Out of memory"),
+            tr("Cette page est trop lourde pour la console. Fermez des onglets ou désactivez les images.", "This page is too heavy for the console. Close some tabs or turn images off."), ""));
         doc->layout(req_.layout, fm_);
         Lock l(mutex_);
         ready_ = doc;

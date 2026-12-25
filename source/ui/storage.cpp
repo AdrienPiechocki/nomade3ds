@@ -1,3 +1,4 @@
+#include "../core/lang.hpp"
 #include "storage.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -10,6 +11,12 @@ const SearchEngine kEngines[] = {
     {"Wikipédia", "https://fr.wikipedia.org/w/index.php", "search"},
 };
 const int kEngineCount = 3;
+
+SearchEngine searchEngine(int i) {
+    SearchEngine e = kEngines[i];
+    if (i == 2 && language() == kEnglish) e = {"Wikipedia", "https://en.wikipedia.org/w/index.php", "search"};
+    return e;
+}
 
 namespace {
 std::vector<std::string> readLines(const std::string& path) {
@@ -38,7 +45,8 @@ void writeFile(const std::string& path, const std::string& content) {
 }
 }
 
-Storage::Storage(const std::string& dir) : dir_(dir) {
+Storage::Storage(const std::string& dir, int defaultLang) : dir_(dir) {
+    settings.lang = defaultLang;
     for (const std::string& l : readLines(dir_ + "/settings.txt")) {
         size_t e = l.find('=');
         if (e == std::string::npos) continue;
@@ -52,7 +60,9 @@ Storage::Storage(const std::string& dir) : dir_(dir) {
         else if (k == "textSize") settings.textSize = std::max(0, std::min(n, 2));
         else if (k == "maxTabs") settings.maxTabs = std::max(2, std::min(n, 8));
         else if (k == "scrollSpeed") settings.scrollSpeed = std::max(0, std::min(n, 2));
+        else if (k == "lang") settings.lang = n == kEnglish ? kEnglish : kFrench;
     }
+    language() = settings.lang;
     for (const std::string& l : readLines(dir_ + "/bookmarks.txt")) {
         size_t t = l.find('\t');
         if (t != std::string::npos) bookmarks.push_back({l.substr(0, t), l.substr(t + 1)});
@@ -70,6 +80,7 @@ void Storage::saveSettings() const {
     put("textSize", s.textSize);
     put("maxTabs", s.maxTabs);
     put("scrollSpeed", s.scrollSpeed);
+    put("lang", s.lang);
     writeFile(dir_ + "/settings.txt", o);
 }
 

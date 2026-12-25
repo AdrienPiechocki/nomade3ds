@@ -1,3 +1,4 @@
+#include "lang.hpp"
 #include "document.hpp"
 #include "text.hpp"
 #include "url.hpp"
@@ -84,7 +85,7 @@ struct Collector {
             c.label = !c.value.empty() ? c.value : !n.get("alt").empty() ? n.get("alt") : "OK";
         } else if (type == "button" || type == "reset" || type == "file") {
             c.type = ControlType::Button;
-            c.label = type == "file" ? "Fichier" : c.value;
+            c.label = type == "file" ? tr("Fichier", "File") : c.value;
         } else if (type == "hidden") c.type = ControlType::Hidden;
         else if (type == "password") c.type = ControlType::Password;
         else {

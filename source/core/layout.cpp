@@ -1,3 +1,4 @@
+#include "lang.hpp"
 #include "document.hpp"
 #include "text.hpp"
 #include "url.hpp"
@@ -138,7 +139,7 @@ private:
                 flush();
                 Ctx c = ctx; c.link = d_.links.size(); d_.links.push_back(src);
                 Style ls = s; ls.underline = true;
-                textRun("[Cadre intégré]", ls, c);
+                textRun(tr("[Cadre intégré]", "[Embedded frame]"), ls, c);
                 flush();
             }
             return;

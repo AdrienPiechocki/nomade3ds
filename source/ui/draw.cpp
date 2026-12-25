@@ -1,4 +1,5 @@
 // Dessin des deux écrans.
+#include "../core/lang.hpp"
 #include "app.hpp"
 #include "layout_const.hpp"
 #include "../core/text.hpp"
@@ -41,7 +42,7 @@ void App::drawPage(Canvas& c, float camX, float camY, float scale, float ox, flo
     const Theme& th = store_.settings.dark ? kDarkTheme : kLight;
     Document* d = doc();
     if (!d) {
-        c.text(tab().loader ? "Chargement…" : "", ox + 12, oy + 12, 14, th.dim, false, false);
+        c.text(tab().loader ? tr("Chargement…", "Loading…") : "", ox + 12, oy + 12, 14, th.dim, false, false);
         return;
     }
     bool author = !store_.settings.dark;
@@ -136,7 +137,7 @@ void App::drawToolbar(Canvas& c) {
     if (u == "about:home") u.clear();
     if (text::startsWith(u, "https://")) u = u.substr(8);
     else if (text::startsWith(u, "http://")) u = "! " + u.substr(7);  // connexion non chiffrée
-    c.text(u.empty() ? "Adresse ou recherche" : fit(u, fw - 32, 11), kUrlX + 5, 9, 11,
+    c.text(u.empty() ? tr("Adresse ou recherche", "Address or search") : fit(u, fw - 32, 11), kUrlX + 5, 9, 11,
            u.empty() ? th.dim : th.barText, false, false);
     float ix = kUrlX + fw - 14;
     if (t.loader) {  // croix : arrêter
@@ -156,7 +157,7 @@ void App::drawToolbar(Canvas& c) {
 
     // Mode courant
     c.rect(kModeX, 4, kMenuX - kModeX - 2, 24, th.accent);
-    const char* label = mode_ == Mode::Scroll ? "Scroll" : mode_ == Mode::Select ? "Texte" : "Zoom";
+    const char* label = mode_ == Mode::Scroll ? "Scroll" : mode_ == Mode::Select ? tr("Texte", "Text") : "Zoom";
     float lw = pf_.width(label, 12, true, false);
     c.text(label, kModeX + (kMenuX - kModeX - 2 - lw) / 2, 8, 12, 0xffffffff, true, false);
 
@@ -216,16 +217,16 @@ void App::draw(Canvas& c) {
         float k = kMirror * t.zoom;
         drawPage(c, t.x, t.y, k, 0, kBarH, 192, true);
         c.rect(0, kStatusY, 320, 240 - kStatusY, th.bar);
-        std::string status = mode_ == Mode::Scroll ? "Glisser : défiler · Toucher : ouvrir"
-                                                   : "Glisser sur le texte pour le sélectionner";
+        std::string status = mode_ == Mode::Scroll ? tr("Glisser : défiler · Toucher : ouvrir", "Drag: scroll · Tap: open")
+                                                   : tr("Glisser sur le texte pour le sélectionner", "Drag over text to select it");
         if (t.loader) {
-            snprintf(buf, sizeof buf, "Chargement… %u Ko", unsigned(t.loader->bytes() / 1024));
+            snprintf(buf, sizeof buf, tr("Chargement… %u Ko", "Loading… %u KB"), unsigned(t.loader->bytes() / 1024));
             status = buf;
         }
         c.text(status, 6, kStatusY + 1, 10.5f, th.dim, false, false);
         if (mode_ == Mode::Select && selA_ >= 0 && !(touching_ && startY_ < kActionsY)) {
             c.rect(0, kActionsY, 320, 240 - kActionsY, th.bar);
-            const char* labels[3] = {"Copier", "Chercher", "Annuler"};
+            const char* labels[3] = {tr("Copier", "Copy"), tr("Chercher", "Search"), tr("Annuler", "Cancel")};
             for (int i = 0; i < 3; i++) {
                 float x = i * 110;
                 c.rect(x + 3, kActionsY + 3, i < 2 ? 104 : 94, 20, th.field);
@@ -262,9 +263,9 @@ void App::drawPanel(Canvas& c) {
             c.text("×", 301 - pf_.width("×", 16, true, false) / 2, y + 7, 16, th.text, true, false);
         }
     }
-    const char* title = panel_ == Panel::Menu ? "Menu" : panel_ == Panel::Tabs ? "Onglets"
-                      : panel_ == Panel::Bookmarks ? "Favoris"
-                      : panel_ == Panel::Settings ? "Paramètres" : "Choisir";
+    const char* title = panel_ == Panel::Menu ? "Menu" : panel_ == Panel::Tabs ? tr("Onglets", "Tabs")
+                      : panel_ == Panel::Bookmarks ? tr("Favoris", "Bookmarks")
+                      : panel_ == Panel::Settings ? tr("Paramètres", "Settings") : tr("Choisir", "Choose");
     c.rect(0, 0, 320, kHeader, th.bar);
     c.triangle(10, 15, 19, 8, 19, 22, th.barText);
     c.text(title, 34, 6, 15, th.barText, true, false);

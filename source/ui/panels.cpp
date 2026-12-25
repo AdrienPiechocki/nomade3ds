@@ -1,4 +1,5 @@
 // Menu, onglets, favoris, paramètres et listes déroulantes.
+#include "../core/lang.hpp"
 #include "app.hpp"
 #include "../core/http.hpp"
 #include "../core/text.hpp"
@@ -28,30 +29,30 @@ std::vector<App::Row> App::rows() {
     };
     switch (panel_) {
     case Panel::Menu:
-        r.push_back({"Onglets", std::to_string(tabs_.size()) + " / " + std::to_string(s.maxTabs),
+        r.push_back({tr("Onglets", "Tabs"), std::to_string(tabs_.size()) + " / " + std::to_string(s.maxTabs),
                      [this] { openPanel(Panel::Tabs); panelSel_ = current_; }, nullptr});
-        r.push_back({"Favoris", std::to_string(store_.bookmarks.size()),
+        r.push_back({tr("Favoris", "Bookmarks"), std::to_string(store_.bookmarks.size()),
                      [this] { openPanel(Panel::Bookmarks); }, nullptr});
-        r.push_back({"Paramètres", "", [this] { openPanel(Panel::Settings); }, nullptr});
-        r.push_back({"Quitter", "", [this] { quit_ = true; }, nullptr});
+        r.push_back({tr("Paramètres", "Settings"), "", [this] { openPanel(Panel::Settings); }, nullptr});
+        r.push_back({tr("Quitter", "Quit"), "", [this] { quit_ = true; }, nullptr});
         break;
     case Panel::Tabs:
         for (size_t i = 0; i < tabs_.size(); i++) {
             const Tab& t = *tabs_[i];
-            std::string title = t.doc ? t.doc->title : t.pos >= 0 ? t.history[t.pos].url : "Onglet";
-            r.push_back({title, int(i) == current_ ? "actif" : "",
+            std::string title = t.doc ? t.doc->title : t.pos >= 0 ? t.history[t.pos].url : tr("Onglet", "Tab");
+            r.push_back({title, int(i) == current_ ? tr("actif", "active") : "",
                          [this, i] { selectTab(i); panel_ = Panel::None; },
                          [this, i] { closeTab(i); }});
         }
-        r.push_back({"+ Nouvel onglet", "", [this] { panel_ = Panel::None; newTab(store_.settings.home); },
+        r.push_back({tr("+ Nouvel onglet", "+ New tab"), "", [this] { panel_ = Panel::None; newTab(store_.settings.home); },
                      nullptr, int(tabs_.size()) < s.maxTabs});
         break;
     case Panel::Bookmarks: {
-        r.push_back({"+ Ajouter la page actuelle", "", [this] {
+        r.push_back({tr("+ Ajouter la page actuelle", "+ Add current page"), "", [this] {
             Tab& t = tab();
             if (t.pos < 0) return;
             std::string u = t.history[t.pos].url;
-            if (text::startsWith(u, "about:")) { toast("Page interne : rien à ajouter"); return; }
+            if (text::startsWith(u, "about:")) { toast(tr("Page interne : rien à ajouter", "Internal page: nothing to add")); return; }
             for (const Bookmark& b : store_.bookmarks) if (b.url == u) return;
             std::string title = t.doc ? t.doc->title : u;
             std::replace(title.begin(), title.end(), '\t', ' ');
@@ -67,37 +68,45 @@ std::vector<App::Row> App::rows() {
         break;
     }
     case Panel::Settings: {
-        static const char* sizes[3] = {"Petit", "Normal", "Grand"};
-        static const char* speeds[3] = {"Lent", "Moyen", "Rapide"};
-        r.push_back({"Page d'accueil", fit(s.home, 140, 11), [this] {
+        const char* sizes[3] = {tr("Petit", "Small"), "Normal", tr("Grand", "Large")};
+        const char* speeds[3] = {tr("Lent", "Slow"), tr("Moyen", "Medium"), tr("Rapide", "Fast")};
+        r.push_back({tr("Page d'accueil", "Home page"), fit(s.home, 140, 11), [this] {
             std::string out;
             std::string cur = store_.settings.home == "about:home" ? "" : store_.settings.home;
-            if (!pf_.keyboard("Page d'accueil (vide : par défaut)", cur, false, clipboard_, out)) return;
-            const SearchEngine& e = kEngines[store_.settings.engine];
+            if (!pf_.keyboard(tr("Page d'accueil (vide : par défaut)", "Home page (empty: default)"), cur, false, clipboard_, out)) return;
+            const SearchEngine e = searchEngine(store_.settings.engine);
             std::string u = url::fromInput(out, std::string(e.action) + "?" + e.field + "=");
             store_.settings.home = u.empty() ? "about:home" : u;
             store_.saveSettings();
         }, nullptr});
-        r.push_back({"Recherche", kEngines[s.engine].name,
+        r.push_back({tr("Recherche", "Search engine"), searchEngine(s.engine).name,
                      [this, cycle] { cycle(store_.settings.engine, kEngineCount, 0); }, nullptr});
         auto restyle = [this] {
             store_.saveSettings();
             for (auto& t : tabs_) relayout(*t);
         };
-        r.push_back({"Taille du texte", sizes[s.textSize], [this, restyle] {
+        r.push_back({"Langue / Language", s.lang == kEnglish ? "English" : "Français", [this] {
+            store_.settings.lang = store_.settings.lang == kEnglish ? kFrench : kEnglish;
+            language() = store_.settings.lang;
+            store_.saveSettings();
+            // Les pages d'accueil ouvertes sont réécrites dans la nouvelle langue.
+            for (auto& t : tabs_)
+                if (t->pos >= 0 && t->history[t->pos].url == "about:home") load(*t, "about:home", false, "");
+        }, nullptr});
+        r.push_back({tr("Taille du texte", "Text size"), sizes[s.textSize], [this, restyle] {
             store_.settings.textSize = (store_.settings.textSize + 1) % 3; restyle(); }, nullptr});
-        r.push_back({"Thème", s.dark ? "Sombre" : "Clair", [this, restyle] {
+        r.push_back({tr("Thème", "Theme"), s.dark ? tr("Sombre", "Dark") : tr("Clair", "Light"), [this, restyle] {
             store_.settings.dark = !store_.settings.dark; restyle(); }, nullptr});
-        r.push_back({"Images", s.images ? "Oui" : "Non", [this, restyle] {
+        r.push_back({tr("Images", "Images"), s.images ? tr("Oui", "Yes") : tr("Non", "No"), [this, restyle] {
             store_.settings.images = !store_.settings.images; restyle(); }, nullptr});
-        r.push_back({"Styles des sites", s.styles ? "Oui" : "Non", [this] {
+        r.push_back({tr("Styles des sites", "Site styles"), s.styles ? tr("Oui", "Yes") : tr("Non", "No"), [this] {
             store_.settings.styles = !store_.settings.styles; store_.saveSettings();
-            toast("Rechargez la page pour appliquer"); }, nullptr});
-        r.push_back({"Vitesse de défilement", speeds[s.scrollSpeed],
+            toast(tr("Rechargez la page pour appliquer", "Reload the page to apply")); }, nullptr});
+        r.push_back({tr("Vitesse de défilement", "Scroll speed"), speeds[s.scrollSpeed],
                      [this, cycle] { cycle(store_.settings.scrollSpeed, 3, 0); }, nullptr});
-        r.push_back({"Onglets maximum", std::to_string(s.maxTabs),
+        r.push_back({tr("Onglets maximum", "Maximum tabs"), std::to_string(s.maxTabs),
                      [this, cycle] { cycle(store_.settings.maxTabs, 7, 2); }, nullptr});
-        r.push_back({"Effacer les cookies et l'historique", "", [this] {
+        r.push_back({tr("Effacer les cookies et l'historique", "Clear cookies and history"), "", [this] {
             http::clearCookies();
             for (auto& t : tabs_) {
                 if (t->pos < 0) continue;
@@ -106,7 +115,7 @@ std::vector<App::Row> App::rows() {
                 t->pos = 0;
             }
             clipboard_.clear();
-            toast("Données effacées");
+            toast(tr("Données effacées", "Data cleared"));
         }, nullptr});
         break;
     }

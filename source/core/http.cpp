@@ -1,3 +1,4 @@
+#include "lang.hpp"
 #include "http.hpp"
 #include "sync.hpp"
 #include "text.hpp"
@@ -67,7 +68,7 @@ Response fetch(const Request& req) {
     Response res;
     res.finalUrl = req.url;
     CURL* c = curl_easy_init();
-    if (!c) { res.error = "Mémoire insuffisante"; return res; }
+    if (!c) { res.error = tr("Mémoire insuffisante", "Out of memory"); return res; }
     Sink sink{&res, &req};
     char err[CURL_ERROR_SIZE] = {0};
     curl_easy_setopt(c, CURLOPT_URL, req.url.c_str());
@@ -93,7 +94,7 @@ Response fetch(const Request& req) {
     curl_easy_setopt(c, CURLOPT_XFERINFODATA, &req);
     if (!gCa.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, gCa.c_str());
     curl_slist* headers = curl_slist_append(nullptr, "Accept: text/html,application/xhtml+xml,text/plain,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5");
-    headers = curl_slist_append(headers, "Accept-Language: fr,fr-FR;q=0.9,en;q=0.6");
+    headers = curl_slist_append(headers, tr("Accept-Language: fr,fr-FR;q=0.9,en;q=0.6", "Accept-Language: en,en-US;q=0.9,fr;q=0.6"));
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
     if (req.post) {
         curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, long(req.postData.size()));
@@ -116,9 +117,9 @@ Response fetch(const Request& req) {
         }
     }
     if (rc != CURLE_OK && !(rc == CURLE_WRITE_ERROR && res.truncated)) {
-        if (rc == CURLE_ABORTED_BY_CALLBACK) res.error = "Chargement interrompu";
+        if (rc == CURLE_ABORTED_BY_CALLBACK) res.error = tr("Chargement interrompu", "Loading interrupted");
         else if (rc == CURLE_PEER_FAILED_VERIFICATION)
-            res.error = "Certificat refusé. Vérifiez la date de la console. " + std::string(err);
+            res.error = tr("Certificat refusé. Vérifiez la date de la console. ", "Certificate rejected. Check the console date. ") + std::string(err);
         else res.error = err[0] ? err : curl_easy_strerror(rc);
     }
     curl_slist_free_all(headers);

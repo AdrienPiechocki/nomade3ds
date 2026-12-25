@@ -1,4 +1,5 @@
 // Couche 3DS : rendu citro2d, clavier système, réseau et boucle principale.
+#include "../../core/lang.hpp"
 #include <3ds.h>
 #include <citro2d.h>
 #include <citro3d.h>
@@ -44,6 +45,14 @@ void calibrate() {
 }
 
 struct Ctr : Platform {
+    int systemLanguage() override {
+        u8 lang = CFG_LANGUAGE_FR;
+        if (R_SUCCEEDED(cfguInit())) {
+            CFGU_GetSystemLanguage(&lang);
+            cfguExit();
+        }
+        return lang == CFG_LANGUAGE_FR ? kFrench : kEnglish;
+    }
     float width(const std::string& s, float size, bool bold, bool mono) const override {
         if (mono) {
             size_t n = 0;
@@ -64,8 +73,8 @@ struct Ctr : Platform {
             swkbdInit(&kb, SWKBD_TYPE_NORMAL, canPaste ? 3 : 2, 500);
             swkbdSetHintText(&kb, hint.c_str());
             swkbdSetInitialText(&kb, value.c_str());
-            swkbdSetButton(&kb, SWKBD_BUTTON_LEFT, "Annuler", false);
-            if (canPaste) swkbdSetButton(&kb, SWKBD_BUTTON_MIDDLE, "Coller", true);
+            swkbdSetButton(&kb, SWKBD_BUTTON_LEFT, tr("Annuler", "Cancel"), false);
+            if (canPaste) swkbdSetButton(&kb, SWKBD_BUTTON_MIDDLE, tr("Coller", "Paste"), true);
             swkbdSetButton(&kb, SWKBD_BUTTON_RIGHT, "OK", true);
             if (password) swkbdSetPasswordMode(&kb, SWKBD_PASSWORD_HIDE_DELAY);
             static char buf[2048];

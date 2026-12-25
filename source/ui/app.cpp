@@ -1,4 +1,5 @@
 // Cycle de vie : onglets, navigation, chargements et interactions.
+#include "../core/lang.hpp"
 #include "app.hpp"
 #include "layout_const.hpp"
 #include "../core/http.hpp"
@@ -9,7 +10,7 @@
 
 using namespace ui;
 
-App::App(Platform& pf, const std::string& dataDir) : pf_(pf), store_(dataDir) {
+App::App(Platform& pf, const std::string& dataDir) : pf_(pf), store_(dataDir, pf.systemLanguage()) {
     newTab(store_.settings.home);
 }
 
@@ -29,13 +30,14 @@ LayoutOptions App::layoutOptions() const {
 }
 
 std::string App::homeHtml() const {
-    const SearchEngine& e = kEngines[store_.settings.engine];
-    std::string h = "<title>Accueil</title><body><center><h1>Nomade</h1>"
-                    "<p><small>Recherche avec " + std::string(e.name) + "</small></p>"
+    const SearchEngine e = searchEngine(store_.settings.engine);
+    std::string h = "<title>" + std::string(tr("Accueil", "Home")) + "</title><body><center><h1>Nomade</h1>"
+                    "<p><small>" + tr("Recherche avec ", "Search with ") + std::string(e.name) + "</small></p>"
                     "<form action=\"" + e.action + "\"><input name=\"" + e.field +
-                    "\" placeholder=\"Rechercher…\"> <button>Chercher</button></form></center>";
+                    "\" placeholder=\"" + tr("Rechercher…", "Search…") + "\"> <button>" +
+                    tr("Chercher", "Search") + "</button></form></center>";
     if (!store_.bookmarks.empty()) {
-        h += "<h3>Favoris</h3><ul>";
+        h += std::string("<h3>") + tr("Favoris", "Bookmarks") + "</h3><ul>";
         for (const Bookmark& b : store_.bookmarks)
             h += "<li><a href=\"" + text::escapeHtml(b.url) + "\">" + text::escapeHtml(b.title) + "</a></li>";
         h += "</ul>";
@@ -57,14 +59,14 @@ void App::load(Tab& t, const std::string& url, bool post, const std::string& pos
     r.postData = postData;
     r.layout = layoutOptions();
     if (url == "about:home") r.internalHtml = homeHtml();
-    else if (text::startsWith(url, "about:")) r.internalHtml = "<title>Page vide</title>";
+    else if (text::startsWith(url, "about:")) r.internalHtml = std::string("<title>") + tr("Page vide", "Blank page") + "</title>";
     t.loader.reset(new Loader(std::move(r), pf_));
     t.imagesPending = false;
 }
 
 void App::navigate(Tab& t, const std::string& url, bool push, bool post, const std::string& postData) {
     if (url.empty()) return;
-    if (!url::isLoadable(url)) { toast("Adresse non prise en charge"); return; }
+    if (!url::isLoadable(url)) { toast(tr("Adresse non prise en charge", "Unsupported address")); return; }
     if (t.pos >= 0) { t.history[t.pos].x = t.x; t.history[t.pos].y = t.y; }
     std::string frag = url::fragment(url);
     // Simple ancre dans la page courante : rien à télécharger.
@@ -126,7 +128,7 @@ void App::reload() {
 }
 
 void App::newTab(const std::string& url) {
-    if (int(tabs_.size()) >= store_.settings.maxTabs) { toast("Nombre maximal d'onglets atteint"); return; }
+    if (int(tabs_.size()) >= store_.settings.maxTabs) { toast(tr("Nombre maximal d'onglets atteint", "Maximum number of tabs reached")); return; }
     tabs_.emplace_back(new Tab);
     current_ = tabs_.size() - 1;
     tab().lastUsed = frame_;
@@ -285,8 +287,8 @@ void App::urlKeyboard() {
     std::string cur = t.pos >= 0 ? t.history[t.pos].url : "";
     if (text::startsWith(cur, "about:")) cur.clear();
     std::string out;
-    if (!pf_.keyboard("Adresse ou recherche", cur, false, clipboard_, out)) return;
-    const SearchEngine& e = kEngines[store_.settings.engine];
+    if (!pf_.keyboard(tr("Adresse ou recherche", "Address or search"), cur, false, clipboard_, out)) return;
+    const SearchEngine e = searchEngine(store_.settings.engine);
     navigate(t, url::fromInput(out, std::string(e.action) + "?" + e.field + "="), true);
 }
 
@@ -516,9 +518,9 @@ void App::updatePage(const Input& in) {
         } else if (onActions) {
             if (released) {
                 std::string sel = selectedText();
-                if (x < 110) { clipboard_ = sel.substr(0, 500); toast("Texte copié"); clearSelection(); }
+                if (x < 110) { clipboard_ = sel.substr(0, 500); toast(tr("Texte copié", "Text copied")); clearSelection(); }
                 else if (x < 220) {
-                    const SearchEngine& e = kEngines[s.engine];
+                    const SearchEngine e = searchEngine(s.engine);
                     touching_ = false;
                     navigate(t, std::string(e.action) + "?" + e.field + "=" + url::encode(sel.substr(0, 200)), true);
                     return;

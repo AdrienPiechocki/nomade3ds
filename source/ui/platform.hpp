@@ -29,6 +29,8 @@ struct Input {
 };
 
 struct Platform : FontMetrics {
+    // Langue proposée au premier lancement (0 français, 1 anglais).
+    virtual int systemLanguage() { return 0; }
     // Clavier logiciel. paste non vide : un bouton « Coller » l'ajoute à la saisie.
     virtual bool keyboard(const std::string& hint, const std::string& initial, bool password,
                           const std::string& paste, std::string& out) = 0;
