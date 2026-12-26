@@ -400,7 +400,12 @@ const location = {
 };
 const storage = () => {
   const m = new Map();
-  return { getItem: k => m.has(String(k)) ? m.get(String(k)) : null, setItem: (k, v) => { m.set(String(k), String(v)); },
+  return { getItem: k => m.has(String(k)) ? m.get(String(k)) : null, setItem: (k, v) => {
+    // Les gros contenus (copies des données de la page) ne sont pas gardés : mémoire comptée.
+    const s = String(v);
+    if (s.length > 65536) { const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; }
+    m.set(String(k), s);
+  },
     removeItem: k => { m.delete(String(k)); }, clear: () => m.clear(), key: i => [...m.keys()][i] || null,
     get length() { return m.size; } };
 };

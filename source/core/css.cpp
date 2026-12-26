@@ -463,8 +463,6 @@ void apply(Style& s, const std::string& name, const std::string& v, const Style&
         s.transform = v == "uppercase" ? Transform::Upper : v == "lowercase" ? Transform::Lower : Transform::None;
     } else if (name == "white-space") {
         s.pre = v == "pre" || v == "pre-wrap";
-    } else if (name == "font-family") {
-        if (v.find("monospace") != std::string::npos || v.find("courier") != std::string::npos) s.mono = true;
     } else if (name == "list-style" || name == "list-style-type") {
         s.noBullet = v.find("none") != std::string::npos;
     } else if (name == "line-height") {

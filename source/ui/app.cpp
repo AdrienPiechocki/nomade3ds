@@ -166,7 +166,7 @@ void App::closeTab(int i) {
 
 // Trois pages au plus restent en mémoire.
 void App::discardBackgroundPages() {
-    const int kKeep = 3;
+    const int kKeep = 2;  // pages gardées en mémoire
     for (;;) {
         int loaded = 0;
         Tab* oldest = nullptr;
@@ -237,6 +237,8 @@ void App::poll() {
     for (auto& tp : tabs_) {
         Tab& t = *tp;
         if (!t.loader) continue;
+        // La page qu'on quitte reste affichée, mais son JavaScript libère sa mémoire.
+        if (t.doc) t.doc->script.reset();
         std::shared_ptr<Document> d = t.loader->takeDocument();
         if (d) {
             t.doc = d;

@@ -159,7 +159,9 @@ struct CtrCanvas : Canvas {
                 size_t n = std::min(j - i, sizeof one - 1);
                 s.copy(one, n, i);
                 one[n] = 0;
-                parsed(one, x, y, scale, color);
+                size_t k = 0;  // lettre centrée dans sa case
+                float used = glyphWidth(text::nextCodepoint(one, k)) * scale;
+                parsed(one, x + std::max(0.0f, (step - used) / 2), y, scale, color);
                 i = j;
             }
             return;
@@ -203,6 +205,11 @@ Input readInput() {
     return in;
 }
 }
+
+// Partage des 64 Mo de l'ancienne console : par défaut libctru en réserve la moitié à la
+// mémoire « linéaire » (textures), qui ne nous en demande pas tant. Le reste va aux pages.
+extern "C" u32 __ctru_linear_heap_size;
+u32 __ctru_linear_heap_size = 14 * 1024 * 1024;
 
 int main() {
     osSetSpeedupEnable(true);  // New 3DS : 804 MHz

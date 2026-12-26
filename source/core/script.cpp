@@ -640,6 +640,7 @@ void Script::load(const std::vector<std::pair<Node*, std::string>>& code, const 
     }
     s.current = nullptr;
     if (!s.expired) s.call("__ready", 0, nullptr, 0);
+    JS_RunGC(s.rt);  // rend ce qui n'a servi qu'au chargement
     s.cancel = nullptr;  // n'existe plus une fois la page chargée
     s.fetcher = nullptr;
 }
