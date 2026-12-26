@@ -691,7 +691,8 @@ private:
         if (!img || !opt_.showImages) {
             // Image absente : on montre son texte de remplacement.
             // Dans une case trop étroite (logo), mieux vaut rien qu'une lettre par ligne.
-            std::string label = !alt.empty() ? "[" + alt + "]" : ctx.link >= 0 ? "[image]" : "";
+            // alt="" : image décorative, à ne pas signaler.
+                std::string label = !alt.empty() ? "[" + alt + "]" : ctx.link >= 0 && !n.attr("alt") ? "[image]" : "";
             if (!label.empty() && textWidths(label, s).min <= right_ - left_) textRun(label, s, ctx);
             return;
         }

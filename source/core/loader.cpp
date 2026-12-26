@@ -12,8 +12,8 @@ namespace {
 // Limites adaptées à la mémoire de l'ancienne 3DS.
 const size_t kMaxHtml = 1024 * 1024;
 const size_t kMaxCss = 1536 * 1024;       // par feuille
-const size_t kMaxCssTotal = 2048 * 1024;  // toutes les feuilles d'une page
-const int kMaxSheets = 10;
+const size_t kMaxCssTotal = 3072 * 1024;  // toutes les feuilles d'une page
+const int kMaxSheets = 32;  // GitHub, par exemple, en a plus de dix
 const size_t kMaxImageBytes = 768 * 1024;
 const size_t kImageBudget = 3 * 1024 * 1024;  // pixels décodés, par page
 const size_t kMaxScript = 384 * 1024;          // par fichier
@@ -52,12 +52,14 @@ void styles(const Node& n, Document& d, const std::string& base, int& sheets, si
     if (n.tag == "noscript" || n.isText()) return;
     if (n.tag == "style") d.css.add(n.textContent(), int(width));
     else if (n.tag == "link" && text::lower(n.get("rel")).find("stylesheet") != std::string::npos &&
-             text::lower(n.get("rel")).find("alternate") == std::string::npos && sheets < kMaxSheets) {
+             text::lower(n.get("rel")).find("alternate") == std::string::npos) {
         std::string media = text::lower(n.get("media"));
         std::string u = url::resolve(base, n.get("href"));
         // Les feuilles de polices ne servent à rien : la console a la sienne.
-        if (media.find("print") == std::string::npos && u.find("//fonts.googleapis.com/") == std::string::npos && url::isLoadable(u) && !n.get("href").empty() &&
-            cssBytes < kMaxCssTotal) {
+        bool wanted = media.find("print") == std::string::npos && u.find("//fonts.googleapis.com/") == std::string::npos &&
+                      url::isLoadable(u) && !n.get("href").empty();
+        if (wanted && (sheets >= kMaxSheets || cssBytes >= kMaxCssTotal)) logLine("css ignore (limite) " + u);
+        else if (wanted) {
             sheets++;
             http::Request r;
             r.url = u;
@@ -69,6 +71,8 @@ void styles(const Node& n, Document& d, const std::string& base, int& sheets, si
                 cssBytes += res.body.size();
                 d.css.add(res.body, int(width));
             }
+            logLine("css " + std::to_string(res.status) + " " + std::to_string(res.body.size()) + " o" +
+                    (res.truncated ? " TRONQUE " : " ") + res.error + " regles " + std::to_string(d.css.ruleCount()) + " " + u);
         }
     }
     for (const auto& c : n.children) styles(*c, d, base, sheets, cssBytes, cancel, progress, width);
