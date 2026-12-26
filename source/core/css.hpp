@@ -67,7 +67,9 @@ struct Style {
     int8_t span = 1;          // colonnes occupées dans une grille ; -1 : toutes
 };
 
-struct Compound { std::string tag, id; std::vector<std::string> classes; bool child = false; };
+// [nom], [nom=valeur] et variantes ; op : 0 (présence), '=', '~', '|', '^', '$' ou '*'.
+struct AttrTest { std::string name, value; char op = 0; };
+struct Compound { std::string tag, id; std::vector<std::string> classes; std::vector<AttrTest> attrs; bool child = false; };
 struct Rule {
     std::vector<Compound> chain;  // le dernier élément cible le nœud
     std::vector<std::pair<std::string, std::string>> decls;

@@ -3,6 +3,7 @@
 #include "text.hpp"
 #include "url.hpp"
 #include "quickjs.h"
+#include <cmath>
 #include <algorithm>
 #include <cstring>
 #ifdef __3DS__
@@ -188,6 +189,20 @@ struct Script::Impl {
     const std::atomic<bool>* cancel = nullptr;
     Fetcher fetcher;
     bool expired = false, dirty = false;
+    std::vector<Script::TextChange> texts;
+    float scroll = 0, wanted = -1;
+
+    // Remplace un mot par un autre sans remettre la page en forme. Faux : cas général.
+    bool retext(Node* element, const std::string& v) {
+        if (!element || element->children.size() != 1 || !element->children[0]->isText() || control(element)) return false;
+        std::string& old = element->children[0]->text;
+        if (old == v) return true;
+        auto word = [](const std::string& s) { return !s.empty() && s.find_first_of(" \t\r\n") == std::string::npos; };
+        if (!word(old) || !word(v) || texts.size() >= 64) return false;
+        texts.push_back({element, old, v});
+        old = v;
+        return true;
+    }
     int errors = 0;
     std::string error, navigation, message;
     Node* current = nullptr;  // script en cours, pour document.write
@@ -355,7 +370,7 @@ struct Script::Impl {
     enum Op {
         kRoot, kTag, kText, kSetText, kParent, kChildren, kGet, kSet, kDel, kCreate, kCreateText, kClone,
         kInsert, kRemove, kHtml, kSetHtml, kInsertHtml, kQuery, kById, kValue, kSetValue, kChecked,
-        kSetChecked, kWrite, kNavigate, kMessage, kResolve, kUrl, kTitle, kSetTitle, kJoin, kFetch, kCssVar, kCount
+        kSetChecked, kWrite, kNavigate, kMessage, kResolve, kUrl, kTitle, kSetTitle, kJoin, kFetch, kCssVar, kScroll, kScrollTo, kRect, kCount
     };
 
     // Valeur d'une variable CSS vue par l'élément (thème de la page), pour getComputedStyle.
@@ -446,6 +461,20 @@ struct Script::Impl {
             if (argc < 2 || JS_ToInt32(c, &id, argv[0]) < 0) return string("");
             return string(s.cssVar(id >= 0 && id < int(s.nodes.size()) ? s.nodes[id] : nullptr, str(1), 0));
         }
+        case kScroll: return JS_NewFloat64(c, s.scroll);
+        case kScrollTo: {
+            double y = 0;
+            if (argc && JS_ToFloat64(c, &y, argv[0]) == 0 && y == y)
+                s.wanted = float(std::max(0.0, std::min(y, 1e6)));
+            return JS_UNDEFINED;
+        }
+        case kRect: {  // « haut,hauteur » dans la page
+            int32_t id = 0;
+            if (argc < 1 || JS_ToInt32(c, &id, argv[0]) < 0 || id < 0 || id >= int(s.nodes.size())) return string("");
+            auto box = s.d.boxes.find(s.nodes[id]);
+            if (box == s.d.boxes.end()) return string("");
+            return string(std::to_string(box->second.first) + "," + std::to_string(box->second.second - box->second.first));
+        }
         case kFetch: {
             Fetched f;
             uint64_t before = nowMs();
@@ -479,6 +508,7 @@ struct Script::Impl {
         case kTag: return string(n->tag);
         case kText: return string(n->textContent());
         case kSetText:
+            if (s.retext(n->isText() ? n->parent : n, str(1))) return JS_UNDEFINED;
             if (n->isText()) n->text = str(1);
             else {
                 std::string v = str(1);
@@ -607,7 +637,7 @@ Script::Script(Document& d) : p_(new Impl(d)) {
     static const char* names[Impl::kCount] = {
         "root", "tag", "text", "setText", "parent", "children", "get", "set", "del", "create", "createText",
         "clone", "insert", "remove", "html", "setHtml", "insertHtml", "query", "byId", "value", "setValue",
-        "checked", "setChecked", "write", "navigate", "message", "resolve", "url", "title", "setTitle", "join", "fetch", "cssVar"};
+        "checked", "setChecked", "write", "navigate", "message", "resolve", "url", "title", "setTitle", "join", "fetch", "cssVar", "scroll", "scrollTo", "rect"};
     JSValue global = JS_GetGlobalObject(s.ctx);
     JSValue dom = JS_NewObject(s.ctx);
     for (int i = 0; i < Impl::kCount; i++)
@@ -641,6 +671,8 @@ void Script::load(const std::vector<std::pair<Node*, std::string>>& code, const 
     s.current = nullptr;
     if (!s.expired) s.call("__ready", 0, nullptr, 0);
     JS_RunGC(s.rt);  // rend ce qui n'a servi qu'au chargement
+    s.wanted = -1;       // la page s'ouvre toujours en haut
+    s.texts.clear();
     s.cancel = nullptr;  // n'existe plus une fois la page chargée
     s.fetcher = nullptr;
 }
@@ -682,6 +714,20 @@ void Script::tick() {
     s.start(kTickMs);
     int wait = s.call("__tick", 0, nullptr, -1);
     s.nextTick = nowMs() + (wait < 0 ? 200 : std::max(wait, 30));
+}
+
+std::vector<Script::TextChange> Script::takeTextChanges() {
+    std::vector<TextChange> v;
+    v.swap(p_->texts);
+    return v;
+}
+
+void Script::setScroll(float y) { p_->scroll = y; }
+
+float Script::takeScroll() {
+    float y = p_->wanted;
+    p_->wanted = -1;
+    return y >= 0 && std::fabs(y - p_->scroll) > 1 ? y : -1;
 }
 
 bool Script::takeDirty() {

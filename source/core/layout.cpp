@@ -73,6 +73,7 @@ public:
         d_.items.clear();
         d_.links.clear();
         d_.anchors.clear();
+        d_.boxes.clear();
         d_.background = 0;
         d_.contentWidth = opt_.width;
         if (d_.styleBase != opt_.baseSize || d_.styleAuthor != opt_.authorStyles) {
@@ -95,6 +96,17 @@ public:
 
 private:
     const Node* cur_ = nullptr;
+    struct Current {
+        Layouter& l;
+        const Node* node;
+        const Node* before;
+        float top;
+        Current(Layouter& layouter, const Node& n) : l(layouter), node(&n), before(layouter.cur_), top(layouter.y_) { l.cur_ = node; }
+        ~Current() {
+            l.cur_ = before;
+            if (l.d_.script) l.d_.boxes[node] = {top, std::max(top, l.y_)};
+        }
+    };
     bool full() const { return d_.items.size() >= kMaxItems; }
 
     const Style& styleOf(const Node& n, const Style& parent) {
@@ -115,12 +127,7 @@ private:
         if (s.display == Display::None) return;
         if (const std::string* id = n.attr("id")) d_.anchors.emplace(*id, y_);
         const std::string& t = n.tag;
-        struct Current {  // élément auquel rattacher ce qui est dessiné
-            const Node*& slot;
-            const Node* before;
-            ~Current() { slot = before; }
-        } current{cur_, cur_};
-        cur_ = &n;
+        Current current(*this, n);  // élément auquel rattacher ce qui est dessiné
         bool noLink = false;
         if (t == "a") {
             if (const std::string* name = n.attr("name")) d_.anchors.emplace(*name, y_);
@@ -196,12 +203,7 @@ private:
     // Met en page un bloc dans la bande [x, x + avail]. forced >= 0 impose la
     // largeur de sa boîte bordure (flottants, blocs en ligne, éléments flex).
     void block(const Node& n, const Style& s, const Ctx& ctx, float x, float avail, float forced) {
-        struct Current {  // les colonnes et les cellules passent ici sans node()
-            const Node*& slot;
-            const Node* before;
-            ~Current() { slot = before; }
-        } current{cur_, cur_};
-        cur_ = &n;
+        Current current(*this, n);  // les colonnes et les cellules passent ici sans node()
         if (full()) return;
         avail = std::max(avail, 20.0f);
         Box b = boxOf(s, avail);

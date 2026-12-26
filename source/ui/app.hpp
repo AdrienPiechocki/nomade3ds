@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include "layout_const.hpp"
 const float kNoRestore = -1e9f;
 #include "../core/loader.hpp"
@@ -95,6 +96,7 @@ private:
     std::vector<std::unique_ptr<Loader>> retired_;
     int current_ = 0;
     int frame_ = 0;
+    std::chrono::steady_clock::time_point layoutPause_;  // pas de remise en forme automatique avant
     bool quit_ = false;
     Mode mode_ = Mode::Scroll;
 

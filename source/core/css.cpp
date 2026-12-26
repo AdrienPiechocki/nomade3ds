@@ -87,7 +87,7 @@ Decls parseDecls(const std::string& body) {
 
 bool nameChar(char c) { return isalnum((unsigned char)c) || c == '-' || c == '_' || (unsigned char)c >= 128; }
 
-// Renvoie faux pour les sélecteurs non pris en charge (pseudo-classes, attributs, frères).
+// Renvoie faux pour les sélecteurs non pris en charge (pseudo-classes, frères).
 bool parseSelector(const std::string& sel, Rule& rule) {
     size_t i = 0, n = sel.size();
     bool child = false;
@@ -101,6 +101,33 @@ bool parseSelector(const std::string& sel, Rule& rule) {
         while (i < n && !isspace((unsigned char)sel[i]) && sel[i] != '>') {
             char kind = sel[i];
             if (kind == '*') { i++; any = true; continue; }
+            if (kind == '[') {
+                AttrTest a;
+                size_t j = i + 1;
+                auto blank = [&] { while (j < n && isspace((unsigned char)sel[j])) j++; };
+                blank();
+                while (j < n && nameChar(sel[j])) a.name += sel[j++];
+                blank();
+                if (j < n && sel[j] != ']') {
+                    if (sel[j] != '=') a.op = sel[j++];
+                    if (j >= n || sel[j] != '=') return false;
+                    if (!a.op) a.op = '=';
+                    j++;
+                    blank();
+                    char quote = j < n && (sel[j] == '"' || sel[j] == '\'') ? sel[j++] : 0;
+                    while (j < n && (quote ? sel[j] != quote : sel[j] != ']' && !isspace((unsigned char)sel[j]))) a.value += sel[j++];
+                    if (quote) j++;
+                    blank();
+                    if (j < n && (sel[j] == 'i' || sel[j] == 's')) { j++; blank(); }
+                }
+                if (j >= n || sel[j] != ']' || a.name.empty()) return false;
+                a.name = text::lower(a.name);
+                c.attrs.push_back(std::move(a));
+                rule.weight += 100;
+                any = true;
+                i = j + 1;
+                continue;
+            }
             if (kind == '.' || kind == '#') i++;
             else if (kind == '\\') kind = 'a';  // nom de balise échappé
             else if (kind == ':') {
@@ -197,6 +224,20 @@ bool matchCompound(const Compound& c, const Node& n) {
         const std::string* cl = n.attr("class");
         if (!cl) return false;
         for (const auto& k : c.classes) if (!hasClass(*cl, k)) return false;
+    }
+    for (const AttrTest& a : c.attrs) {
+        const std::string* v = n.attr(a.name.c_str());
+        if (!v) return false;
+        size_t len = a.value.size();
+        bool ok = !a.op ? true
+                : a.op == '=' ? *v == a.value
+                : a.op == '~' ? hasClass(*v, a.value)
+                : a.op == '|' ? *v == a.value || v->compare(0, len + 1, a.value + "-") == 0
+                : !len ? false
+                : a.op == '^' ? v->compare(0, len, a.value) == 0
+                : a.op == '$' ? v->size() >= len && v->compare(v->size() - len, len, a.value) == 0
+                : a.op == '*' && v->find(a.value) != std::string::npos;
+        if (!ok) return false;
     }
     return true;
 }

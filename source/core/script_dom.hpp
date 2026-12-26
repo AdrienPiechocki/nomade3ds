@@ -213,8 +213,15 @@ class Element extends parent(NodeBase) {
   get offsetHeight() { return 0; }
   get clientWidth() { return 0; }
   get clientHeight() { return 0; }
-  getBoundingClientRect() { return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
-  focus() {} blur() {} scrollIntoView() {}
+  getBoundingClientRect() {
+    // Seule la position verticale est connue.
+    const box = N.rect(this.__id);
+    let top = 0, height = 0;
+    if (box) { const [t, h] = box.split(',').map(Number); top = t - N.scroll(); height = h; }
+    return { x: 0, y: top, top, left: 0, right: 0, bottom: top + height, width: 0, height };
+  }
+  focus() {} blur() {}
+  scrollIntoView() { const box = N.rect(this.__id); if (box) N.scrollTo(Number(box.split(',')[0])); }
   getComputedTextLength() { return this.textContent.length * 6; }
   getBBox() { return { x: 0, y: 0, width: this.getComputedTextLength(), height: 12 }; }
   setAttributeNS(_, n, v) { this.setAttribute(n.replace(/^.*:/, ''), v); }
@@ -247,6 +254,26 @@ for (const t of ['click', 'change', 'input', 'submit', 'load'])
 
 const DocumentBase = parent(Target);
 const document = new DocumentBase();
+// Parcours dans l'ordre du document ; la liste est dressée au premier appel.
+document.createTreeWalker = (root, show = -1, filter) => {
+  let list = null, at = -1;
+  const accept = filter && (typeof filter === 'function' ? filter : filter.acceptNode.bind(filter));
+  const build = () => {
+    list = [];
+    const visit = node => {
+      for (const child of node.childNodes) {
+        const shown = show === -1 || (show & (child.nodeType === 1 ? 1 : child.nodeType === 3 ? 4 : 0));
+        const verdict = shown && accept ? accept(child) : shown ? 1 : 3;
+        if (verdict === 1) list.push(child);
+        if (verdict !== 2 && child.nodeType === 1) visit(child);
+      }
+    };
+    visit(root);
+  };
+  return { root, currentNode: root,
+    nextNode() { if (!list) build(); if (at + 1 >= list.length) return null; this.currentNode = list[++at]; return this.currentNode; },
+    previousNode() { if (!list || at <= 0) return null; this.currentNode = list[--at]; return this.currentNode; } };
+};
 Object.defineProperty(document, '__id', { value: N.root() });
 cache.set(document.__id, document);
 const first = s => document.querySelector(s);
@@ -324,6 +351,8 @@ const report = e => g.console.error(e);
 g.__dispatch = (id, type) => dispatch(wrap(id), type) ? 1 : 0;
 // 0 : rien ; 1 : seulement un écouteur global (délégation) ; 2 : l'élément ou un parent réagit.
 const pressEvents = ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup'];
+Object.defineProperty(g, 'scrollY', { get: () => N.scroll() });
+Object.defineProperty(g, 'pageYOffset', { get: () => N.scroll() });
 g.__clickable = id => {
   const has = key => { const m = listeners.get(key); return !!m && pressEvents.some(t => m[t] && m[t].length); };
   let weak = false;
@@ -502,7 +531,7 @@ Object.assign(g, {
   console: { log: nothing, info: nothing, warn: nothing, debug: nothing, error: nothing },
   navigator: { userAgent: 'Mozilla/5.0 (Nintendo 3DS) Nomade3DS', language: 'fr', languages: ['fr', 'en'], onLine: true, cookieEnabled: false },
   screen: { width: 400, height: 240, availWidth: 400, availHeight: 240 },
-  innerWidth: 400, innerHeight: 240, devicePixelRatio: 1, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0,
+  innerWidth: 400, innerHeight: 240, devicePixelRatio: 1, scrollX: 0, pageXOffset: 0,
   localStorage: storage(), sessionStorage: storage(),
   history: { length: 1, state: null, pushState: nothing, replaceState: nothing, back: nothing, forward: nothing, go: nothing },
   setTimeout: (f, d, ...a) => timer(f, d, a, false),
@@ -515,7 +544,11 @@ Object.assign(g, {
   alert: m => N.message(String(m)),
   confirm: m => { N.message(String(m)); return false; },
   prompt: () => null,
-  scrollTo: nothing, scrollBy: nothing, scroll: nothing, open: u => { if (u) N.navigate(String(u)); return null; }, close: nothing,
+  scrollTo: (a, b) => { const y = a && typeof a === 'object' ? a.top : b; if (y !== undefined) N.scrollTo(Number(y)); },
+  scrollBy: (a, b) => { const y = a && typeof a === 'object' ? a.top : b; if (y) N.scrollTo(N.scroll() + Number(y)); },
+  scroll: (a, b) => g.scrollTo(a, b),
+  NodeFilter: { SHOW_ALL: -1, SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
+  open: u => { if (u) N.navigate(String(u)); return null; }, close: nothing,
   getComputedStyle: e => ({ getPropertyValue: n => e.style.getPropertyValue(n) || (String(n).startsWith('--') ? N.cssVar(e.__id, String(n)) : ''),
     display: e.style.display, visibility: e.style.visibility }),
   // Sans animations, les pages montrent directement leur état final.

@@ -215,9 +215,30 @@ void App::applyScript(Tab& t) {
     if (!d || !d->script) return;
     std::string message = d->script->takeMessage();
     if (!message.empty()) toast(message);
-    if (d->script->takeDirty()) {
+    bool dirty = d->script->takeDirty();
+    // Un mot qui change (horloge, compteur) : on le remplace sans tout recalculer.
+    for (const Script::TextChange& change : d->script->takeTextChanges()) {
+        bool shown = false, done = false;
+        for (Item& it : d->items) {
+            if (it.node != change.node || it.type != ItemType::Text) continue;
+            shown = true;
+            if (it.text == change.before) { it.text = change.after; done = true; }
+        }
+        if (shown && !done) dirty = true;
+    }
+    if (dirty) {
+        auto start = std::chrono::steady_clock::now();
         d->refresh();
         relayout(t);
+        // Une page qui change sans cesse ne doit pas occuper la console en permanence.
+        auto end = std::chrono::steady_clock::now();
+        layoutPause_ = end + (end - start) * 8;
+    }
+    float wanted = d->script->takeScroll();
+    if (wanted >= 0 && &t == &tab()) {
+        t.y = wanted - kTopH / t.zoom;  // la cible en haut de l'écran tactile
+        velX_ = velY_ = 0;
+        clampView();
     }
     std::string next = d->script->takeNavigation();
     // Seulement après une action ou depuis la page affichée.
@@ -228,6 +249,7 @@ void App::applyScript(Tab& t) {
 bool App::pageEvent(const Node* n, const char* type) {
     std::shared_ptr<Document> d = tab().doc;
     if (!d || !d->script || !n) return true;
+    d->script->setScroll(std::max(0.0f, tab().y + kTopH / tab().zoom));
     bool allowed = std::string(type) == "tap" ? d->script->tap(n) : d->script->event(n, type);
     applyScript(tab());
     return allowed && tab().doc == d && !tab().loader;
@@ -282,9 +304,10 @@ void App::poll() {
     // Minuteries de la page affichée ; rien pendant un geste.
     Tab& shown = tab();
     if (shown.doc && shown.doc->script && !touching_ && panel_ == Panel::None) {
+        shown.doc->script->setScroll(std::max(0.0f, shown.y + kTopH / shown.zoom));
         shown.doc->script->tick();
         // Une remise en forme au plus deux fois par seconde.
-        if (frame_ % 30 == 0) applyScript(shown);
+        if (frame_ % 30 == 0 && std::chrono::steady_clock::now() >= layoutPause_) applyScript(shown);
     }
     for (size_t i = 0; i < retired_.size();) {
         if (retired_[i]->done()) retired_.erase(retired_.begin() + i);

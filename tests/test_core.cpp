@@ -167,6 +167,14 @@ int main() {
     assert(words(*render("<p>non</p><p>x</p>", "@container c (max-width: 520px) { p { display: none } }")) == "");
     assert(words(*render("<p>oui</p>", "@container (min-width: 900px) { p { display: none } }")) == "oui ");
     {
+        auto d = render("<p data-t='jour'>a</p><p data-t='nuit' lang=fr-CA>b</p>",
+                        "p[data-t=\"jour\"]{color:#ff0000} p[lang|=fr][data-t^=nu]{color:#00ff00}");
+        std::vector<uint32_t> colors;
+        for (const Item& it : d->items)
+            if (it.type == ItemType::Text) colors.push_back(it.color);
+        assert(colors.size() == 2 && colors[0] == 0xff0000ff && colors[1] == 0x00ff00ff);
+    }
+    {
         auto d = render("<svg viewBox='0 0 100 50' width=100><rect x=0 y=0 width=50 height=50 class=r />"
                         "<text x=50 y=20 text-anchor=middle>mot</text><defs><path d='M0 0H9'/></defs></svg>",
                         ":root{--c: color-mix(in srgb, #ff0000 50%, #0000ff)} .r{fill:var(--c)}");

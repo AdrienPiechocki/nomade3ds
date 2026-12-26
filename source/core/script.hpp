@@ -29,6 +29,11 @@ public:
     void tick();                         // minuteries arrivées à échéance
 
     bool takeDirty();               // la page a changé : à remettre en forme
+    // Simples changements de texte (compteurs, horloges) : {élément, avant, après}.
+    struct TextChange { const Node* node; std::string before, after; };
+    std::vector<TextChange> takeTextChanges();
+    void setScroll(float y);        // position que voit la page (scrollY)
+    float takeScroll();             // défilement demandé par la page, ou -1
     std::string takeNavigation();  // adresse demandée par la page
     std::string takeMessage();     // dernier alert()
     int errors() const;
