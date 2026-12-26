@@ -1,3 +1,4 @@
+#include "log.hpp"
 #include "script.hpp"
 #include "script_dom.hpp"
 #include "text.hpp"
@@ -16,7 +17,9 @@ namespace {
 // Limites pour l'ancienne 3DS : processeur lent et peu de mémoire.
 const size_t kMemory = 20 * 1024 * 1024;
 const size_t kStack = 128 * 1024;  // le fil principal du .cia en a 256 Ko
-const uint64_t kLoadMs = 30000, kEventMs = 1500, kTickMs = 400;
+// Calibré pour l'ancienne console, des dizaines de fois plus lente qu'un PC : un script
+// coupé en plein travail laisse des graphiques vides et des menus sans effet.
+uint64_t kLoadMs = 120000, kEventMs = 20000, kTickMs = 8000;
 const size_t kMaxNodes = 60000;
 const size_t kMaxFragment = 256 * 1024;
 const int kMaxDepth = 120;
@@ -195,6 +198,8 @@ struct Script::Impl {
     // Remplace un mot par un autre sans remettre la page en forme. Faux : cas général.
     bool retext(Node* element, const std::string& v) {
         if (!element || element->children.size() != 1 || !element->children[0]->isText() || control(element)) return false;
+        // Les libellés des menus et des boutons sont recopiés : il faut les relire.
+        if (element->tag == "option" || (element->parent && control(element->parent))) return false;
         std::string& old = element->children[0]->text;
         if (old == v) return true;
         auto word = [](const std::string& s) { return !s.empty() && s.find_first_of(" \t\r\n") == std::string::npos; };
@@ -310,7 +315,10 @@ struct Script::Impl {
     // --- Exécution --------------------------------------------------------
     static int interrupt(JSRuntime*, void* opaque) {
         Impl* s = static_cast<Impl*>(opaque);
-        if ((s->cancel && *s->cancel) || nowMs() > s->deadline) s->expired = true;
+        if (!s->expired && ((s->cancel && *s->cancel) || nowMs() > s->deadline)) {
+            s->expired = true;
+            logLine("script INTERROMPU (temps depasse)");
+        }
         return s->expired;
     }
 
@@ -327,6 +335,7 @@ struct Script::Impl {
         const char* s = JS_ToCString(ctx, e);
         if (s) {
             error = s;
+            logLine("erreur script : " + error);
             JS_FreeCString(ctx, s);
         }
         JS_FreeValue(ctx, e);
@@ -622,6 +631,12 @@ struct Script::Impl {
         return JS_UNDEFINED;
     }
 };
+
+void scriptTimeLimits(int load, int event, int tick) {
+    kLoadMs = load;
+    kEventMs = event;
+    kTickMs = tick;
+}
 
 Script::Script(Document& d) : p_(new Impl(d)) {
     Impl& s = *p_;

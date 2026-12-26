@@ -20,6 +20,7 @@ struct Item {
     Color color = 0;  // 0 : couleur du thème
     bool bold = false, italic = false, underline = false, strike = false, mono = false;
     bool spaceBefore = false;
+    bool overlay = false;  // bulle posée par-dessus la page
     int link = -1;    // index dans Document::links
     int ref = -1;     // contrôle ou image
     std::string text;

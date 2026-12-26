@@ -1,4 +1,5 @@
 // Cycle de vie : onglets, navigation, chargements et interactions.
+#include "../core/log.hpp"
 #include "../core/lang.hpp"
 #include "app.hpp"
 #include "layout_const.hpp"
@@ -64,6 +65,7 @@ void App::load(Tab& t, const std::string& url, bool post, const std::string& pos
     r.scripts = store_.settings.scripts;
     if (url == "about:home") r.internalHtml = homeHtml();
     else if (text::startsWith(url, "about:")) r.internalHtml = std::string("<title>") + tr("Page vide", "Blank page") + "</title>";
+    t.arrived = false;
     t.loader.reset(new Loader(std::move(r), pf_));
     t.imagesPending = false;
 }
@@ -250,9 +252,12 @@ bool App::pageEvent(const Node* n, const char* type) {
     std::shared_ptr<Document> d = tab().doc;
     if (!d || !d->script || !n) return true;
     d->script->setScroll(std::max(0.0f, tab().y + kTopH / tab().zoom));
+    auto start = std::chrono::steady_clock::now();
     bool allowed = std::string(type) == "tap" ? d->script->tap(n) : d->script->event(n, type);
     applyScript(tab());
-    return allowed && tab().doc == d && !tab().loader;
+    int ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    logLine(std::string("action ") + type + " : " + std::to_string(ms) + " ms");
+    return allowed && tab().doc == d && !(tab().loader && !tab().arrived);
 }
 
 void App::poll() {
@@ -260,9 +265,12 @@ void App::poll() {
         Tab& t = *tp;
         if (!t.loader) continue;
         // La page qu'on quitte reste affichée, mais son JavaScript libère sa mémoire.
-        if (t.doc) t.doc->script.reset();
+        // Pas la nouvelle page : la couper ici la priverait de JavaScript pendant
+        // que ses images arrivent.
+        if (t.doc && !t.arrived) t.doc->script.reset();
         std::shared_ptr<Document> d = t.loader->takeDocument();
         if (d) {
+            t.arrived = true;
             t.doc = d;
             t.x = 0;
             // La page s'ouvre sur l'écran tactile, où l'on peut la toucher ; celui du haut
@@ -520,6 +528,7 @@ void App::tap(float px, float py) {
         hit = &it;
         node = n;
     }
+    logLine("tap " + std::to_string(px) + "," + std::to_string(py) + " cible " + (hit ? hit->text + " " + (node ? node->tag : "-") + " niveau " + std::to_string(level) : std::string("aucune")));
     if (!hit) return;
     if (hit->type == ItemType::Control) { activateControl(hit->ref); return; }
     // Copies : l'événement peut remettre la page en forme.

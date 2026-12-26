@@ -1,4 +1,5 @@
 // Couche 3DS : rendu citro2d, clavier système, réseau et boucle principale.
+#include "../../core/log.hpp"
 #include "../../core/lang.hpp"
 #include <3ds.h>
 #include <citro2d.h>
@@ -118,7 +119,11 @@ void upload(Image& img) {
         C3D_TexSetWrap(&t->tex, GPU_CLAMP_TO_BORDER, GPU_CLAMP_TO_BORDER);
         t->sub = {u16(img.w), u16(img.h), 0.0f, 1.0f, img.w / float(tw), 1.0f - img.h / float(th)};
         img.texture = std::shared_ptr<void>(t, [](void* p) { gDead.push_back(static_cast<Texture*>(p)); });
-    } else delete t;
+    } else {
+        logLine("texture impossible " + std::to_string(img.w) + "x" + std::to_string(img.h) + ", memoire lineaire libre " +
+                std::to_string(linearSpaceFree() / 1024) + " Ko");
+        delete t;
+    }
     std::vector<uint8_t>().swap(img.rgba);
 }
 
@@ -222,6 +227,9 @@ int main() {
     romfsInit();
     mkdir("sdmc:/3ds", 0777);
     mkdir(kDataDir, 0777);
+    logOpen(std::string(kDataDir) + "/log.txt");
+    logLine("Nomade3DS ; memoire libre " + std::to_string(osGetMemRegionFree(MEMREGION_APPLICATION) / 1024) +
+            " Ko, lineaire " + std::to_string(linearSpaceFree() / 1024) + " Ko");
 
     const size_t kSocSize = 0x100000;
     u32* soc = static_cast<u32*>(memalign(0x1000, kSocSize));

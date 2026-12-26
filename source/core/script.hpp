@@ -10,6 +10,9 @@ struct Fetched { int status = 0; std::string url, type, body; };
 // Faux : refusé ou impossible.
 using Fetcher = std::function<bool(const std::string& url, Fetched& out)>;
 
+// Durées maximales en millisecondes (chargement, action, minuterie) : raccourcies par les tests.
+void scriptTimeLimits(int load, int event, int tick);
+
 class Script {
 public:
     explicit Script(Document& d);

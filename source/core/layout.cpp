@@ -1,8 +1,11 @@
+#include "log.hpp"
 #include "svg.hpp"
 #include "lang.hpp"
 #include "document.hpp"
 #include "text.hpp"
 #include "url.hpp"
+#include <cstdlib>
+#include <cstring>
 #include <unordered_set>
 #include <algorithm>
 #include <cmath>
@@ -93,6 +96,7 @@ public:
         flush();
         clearFloats(0);
         d_.height = y_ + 6;
+        overlays();
         forgetDrawings();
     }
 
@@ -104,13 +108,54 @@ private:
         const Node* node;
         const Node* before;
         float top;
+        float minHeight = 0;  // élément en ligne : sa ligne n'est pas encore posée
         Current(Layouter& layouter, const Node& n) : l(layouter), node(&n), before(layouter.cur_), top(layouter.y_) { l.cur_ = node; }
         ~Current() {
             l.cur_ = before;
-            if (l.d_.script) l.d_.boxes[node] = {top, std::max(top, l.y_)};
+            if (l.d_.script) l.d_.boxes[node] = {top, std::max(top + minHeight, l.y_)};
         }
     };
     bool full() const { return d_.items.size() >= kMaxItems; }
+
+    struct Floating { const Node* node; const Style* style; Ctx ctx; };
+    std::vector<Floating> floating_;
+    bool inOverlay_ = false;
+
+    // Valeur « 12px » posée par un script dans l'attribut style, -1 sinon.
+    static float pixels(const Node& n, const char* property) {
+        const std::string style = ";" + n.get("style");
+        const std::string key = std::string(property) + ":";
+        for (size_t at = style.find(key); at != std::string::npos; at = style.find(key, at + 1)) {
+            size_t before = style.find_last_not_of(' ', at - 1);
+            if (before == std::string::npos || style[before] != ';') continue;
+            char* end = nullptr;
+            float v = std::strtof(style.c_str() + at + key.size(), &end);
+            if (end && std::strncmp(end, "px", 2) == 0) return std::max(0.0f, v);
+        }
+        return -1;
+    }
+
+    void overlays() {
+        inOverlay_ = true;
+        std::vector<Floating> list;
+        list.swap(floating_);
+        for (const Floating& f : list) {
+            float x = std::min(pixels(*f.node, "left"), float(opt_.width - 60));
+            float width = pixels(*f.node, "width");
+            if (width < 60) width = opt_.width - x - kPad;
+            left_ = x;
+            right_ = std::min(float(opt_.width), x + width);
+            y_ = pixels(*f.node, "top");
+            lineX_ = left_;
+            lastMargin_ = 0;
+            size_t first = d_.items.size();
+            node(*f.node, *f.style, f.ctx);
+            flush();
+            for (size_t i = first; i < d_.items.size(); i++) d_.items[i].overlay = true;
+            d_.height = std::max(d_.height, y_ + 6);
+        }
+        inOverlay_ = false;
+    }
 
     const Style& styleOf(const Node& n, const Style& parent) {
         auto it = d_.styleCache.find(&n);
@@ -130,6 +175,13 @@ private:
         if (s.display == Display::None) return;
         if (const std::string* id = n.attr("id")) d_.anchors.emplace(*id, y_);
         const std::string& t = n.tag;
+        if (s.absolute && d_.script && !inOverlay_ && s.display != Display::None) {
+            const std::string role = n.get("role");
+            if ((role == "dialog" || role == "tooltip") && pixels(n, "left") >= 0 && pixels(n, "top") >= 0) {
+                floating_.push_back({&n, &s, ctx});
+                return;
+            }
+        }
         Current current(*this, n);  // élément auquel rattacher ce qui est dessiné
         bool noLink = false;
         if (t == "a") {
@@ -143,7 +195,7 @@ private:
             }
         }
         if ((t == "html" || t == "body") && s.background) d_.background = s.background;
-        if (s.background & 0xff) ctx.bg = s.background;
+        if (s.background & 0xff) ctx.bg = blend(s.background, ctx.bg);
 
         if (t == "br") {
             if (line_.empty()) y_ += lineHeight(s);
@@ -170,6 +222,7 @@ private:
             Style plain;
             const Style* st = &s;
             if (noLink) { plain = s; plain.underline = false; st = &plain; }
+            current.minHeight = lineHeight(*st);
             inlineElement(n, *st, ctx);
         } else if (s.floating) floatBox(n, s, ctx);
         else if (s.display == Display::InlineBlock) inlineBlock(n, s, ctx);
@@ -388,6 +441,17 @@ private:
         it.y = y_;
         // La puce s'aligne sur la première ligne, sans en faire partie.
         d_.items.push_back(it);
+    }
+
+    // Couleur réellement vue : un fond à 6 % d'opacité sur du noir reste sombre.
+    Color blend(Color top, Color under) const {
+        uint32_t a = top & 0xff;
+        if (a == 0xff) return top;
+        if (!under) under = d_.background ? d_.background : 0xffffffff;
+        Color out = 0xff;
+        for (int shift = 8; shift < 32; shift += 8)
+            out |= (((top >> shift) & 0xff) * a + ((under >> shift) & 0xff) * (255 - a)) / 255 << shift;
+        return out;
     }
 
     Item textItem(const std::string& word, const Style& s, const Ctx& ctx) const {
@@ -654,8 +718,12 @@ private:
         // Les pages redessinent leurs graphiques en remplaçant les éléments : les anciens
         // tracés rendent leur place.
         if (d_.drawingBytes + pow2(w) * pow2(h) * 4 > kBudget) forgetDrawings();
-        if (d_.drawingBytes + pow2(w) * pow2(h) * 4 > kBudget) return nullptr;
+        if (d_.drawingBytes + pow2(w) * pow2(h) * 4 > kBudget) {
+            logLine("dessin ignore, memoire des dessins pleine : " + std::to_string(w) + "x" + std::to_string(h));
+            return nullptr;
+        }
         std::shared_ptr<Image> img = svgRender(std::move(src), w, h);
+        if (!img) logLine("dessin impossible : " + std::to_string(w) + "x" + std::to_string(h));
         if (img) d_.drawingBytes += cost(*img);
         d_.drawings[&n] = {hash, img};
         return img;
@@ -790,7 +858,7 @@ private:
                 if (url::isLoadable(u)) { cc.link = d_.links.size(); d_.links.push_back(u); }
             }
             if (const std::string* id = n.attr("id")) d_.anchors.emplace(*id, y_);
-            if (c.style->background & 0xff) cc.bg = c.style->background;
+            if (c.style->background & 0xff) cc.bg = blend(c.style->background, cc.bg);
             Box b = boxOf(*c.style, outer);
             block(n, *c.style, cc, x, outer, std::max(8.0f, outer - b.m[kSideLeft] - b.m[kSideRight]));
         }
@@ -1115,7 +1183,7 @@ private:
         float oldLeft = left_, oldRight = right_;
         size_t r = 0;
         Ctx tableCtx = ctx;
-        if (s.background & 0xff) tableCtx.bg = s.background;
+        if (s.background & 0xff) tableCtx.bg = blend(s.background, tableCtx.bg);
         for (const Node* tr : trs) {
             const auto& cells = grid[r++];
             const Style& rs = styleOf(*tr, s);
@@ -1125,7 +1193,7 @@ private:
             size_t rowBg = d_.items.size();
             if (rs.background & 0xff) rect(oldLeft, top, avail, 0, rs.background);
             Ctx rowCtx = tableCtx;
-            if (rs.background & 0xff) rowCtx.bg = rs.background;
+            if (rs.background & 0xff) rowCtx.bg = blend(rs.background, rowCtx.bg);
             size_t col = 0;
             for (const CellInfo& c : cells) {
                 const Style& cs = styleOf(*c.node, rs);
@@ -1136,7 +1204,7 @@ private:
                 }
                 if (cs.display == Display::None) { x += w; continue; }
                 Ctx cellCtx = rowCtx;
-                if (cs.background & 0xff) cellCtx.bg = cs.background;
+                if (cs.background & 0xff) cellCtx.bg = blend(cs.background, cellCtx.bg);
                 float cx = stack ? oldLeft : x;
                 float cw = stack ? avail : std::max(8.0f, std::min(w, oldRight - x));
                 if (!stack) y_ = top;

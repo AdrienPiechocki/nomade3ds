@@ -56,6 +56,7 @@ void App::drawPage(Canvas& c, float camX, float camY, float scale, float ox, flo
         switch (it.type) {
         case ItemType::Rect:
             if (author || it.color == 0x9aa0a6ff) c.rect(x, y, w, std::max(h, 1.0f), it.color);
+            else if (it.overlay && std::min(it.w, it.h) > 6) c.rect(x, y, w, h, th.field);  // bulle opaque
             // Thème sombre : les traits fins (bordures) restent visibles, sans leur couleur.
             else if (it.w > 0 && it.h > 0 && std::min(it.w, it.h) <= 6) c.rect(x, y, w, h, th.border);
             break;

@@ -151,8 +151,15 @@ std::vector<App::Row> App::rows() {
         const Control& ctl = d->controls[choiceControl_];
         for (size_t i = 0; i < ctl.options.size(); i++) {
             r.push_back({ctl.options[i].second, int(i) == ctl.selected ? "✓" : "", [this, d, i] {
-                if (doc() == d) d->controls[choiceControl_].selected = i;
                 panel_ = Panel::None;
+                if (doc() != d || d->controls[choiceControl_].selected == int(i)) return;
+                const Node* node = d->controls[choiceControl_].node;
+                d->controls[choiceControl_].selected = i;
+                // La page est prévenue du choix, comme dans un navigateur.
+                if (d->script) {
+                    pageEvent(node, "input");
+                    if (doc() == d) pageEvent(node, "change");
+                }
             }, nullptr});
         }
         break;

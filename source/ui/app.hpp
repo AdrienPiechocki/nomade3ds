@@ -29,6 +29,7 @@ private:
         std::string anchor;   // ancre à atteindre à l'arrivée de la page
         float restoreY = kNoRestore;  // position à retrouver après chargement
         bool imagesPending = false;
+        bool arrived = false;  // la page demandée est là ; seules ses images arrivent encore
         int lastUsed = 0;
     };
     enum class Panel { None, Menu, Tabs, Bookmarks, Settings, Choices, History };

@@ -58,6 +58,7 @@ static std::string words(const Document& d) {
 }
 
 int main() {
+    scriptTimeLimits(3000, 1500, 400);
     const std::string b = "http://exemple.fr/a/b.html?x=1#h";
     assert(url::resolve(b, "c.html") == "http://exemple.fr/a/c.html");
     assert(url::resolve(b, "../c") == "http://exemple.fr/c");
@@ -117,6 +118,14 @@ int main() {
     assert(f->forms[0].post && f->forms[0].action == "http://exemple.fr/s" && f->controls.size() == 2);
     // Texte blanc sans fond connu : la couleur est ignorée pour rester lisible.
     assert(render("<p style='color:#fff'>a</p>")->items[0].color == 0);
+    {
+        // Un fond presque transparent ne fait pas passer le texte en sombre sur une page sombre.
+        auto d = render("<body style='background:#121212;color:#e8e8e8'><div style='display:flex;background:rgba(166,215,255,0.06)'>"
+                        "<p style='color:#c6ccd2'>mot</p></div></body>");
+        uint32_t color = 0;
+        for (const Item& it : d->items) if (it.type == ItemType::Text && it.text == "mot") color = it.color;
+        assert(color == 0xc6ccd2ff);
+    }
     auto wide = render(std::string(5000, 'x'));
     for (const Item& i : wide->items) assert(i.x >= 0 && i.x + i.w <= 400);
 

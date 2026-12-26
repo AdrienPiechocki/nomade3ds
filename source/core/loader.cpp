@@ -1,3 +1,4 @@
+#include "log.hpp"
 #include "lang.hpp"
 #include "loader.hpp"
 #include "http.hpp"
@@ -190,19 +191,23 @@ std::shared_ptr<Document> Loader::build() {
             http::Request r;
             r.url = url::withoutFragment(u);
             r.maxBytes = kMaxFetch;
-            r.timeout = 10;
+            r.timeout = 60;  // les gros fichiers de données sont lents à arriver sur la console
             r.cookies = same;
             if (!same) r.origin = origin;
             r.cancel = &cancel_;
             r.progress = &progress_;
             http::Response res = http::fetch(r);
+            logLine("fetch " + std::to_string(res.status) + " " + std::to_string(res.body.size()) + " o" +
+                    (res.truncated ? " TRONQUE " : " ") + res.error + " " + u);
             if (!res.ok() || res.truncated) return false;
             if (originOf(res.finalUrl) != origin &&
                 (same || (res.allowOrigin != "*" && text::lower(res.allowOrigin) != origin))) return false;
             out = {int(res.status), res.finalUrl, res.contentType, text::toUtf8(res.body, res.charset)};
             return true;
         };
+        logLine("scripts : " + std::to_string(code.size()) + " a executer, " + req_.url);
         doc->script->load(code, &cancel_, fetcher);
+        logLine("scripts finis, erreurs " + std::to_string(doc->script->errors()));
         if (doc->script->takeDirty()) doc->refresh();
     }
     if (doc->title.empty()) doc->title = doc->url;

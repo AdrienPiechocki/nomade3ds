@@ -211,7 +211,7 @@ class Element extends parent(NodeBase) {
   set src(v) { this.setAttribute('src', v); }
   get offsetWidth() { return 0; }
   get offsetHeight() { return 0; }
-  get clientWidth() { return 0; }
+  get clientWidth() { return this.tagName === 'HTML' || this.tagName === 'BODY' ? 320 : 0; }
   get clientHeight() { return 0; }
   getBoundingClientRect() {
     // Seule la position verticale est connue.

@@ -1,6 +1,6 @@
 CXX ?= g++
 CC ?= gcc
-SRC = $(addprefix ../source/core/,text.cpp url.cpp html.cpp css.cpp document.cpp layout.cpp script.cpp svg.cpp)
+SRC = $(addprefix ../source/core/,text.cpp url.cpp html.cpp css.cpp document.cpp layout.cpp script.cpp svg.cpp log.cpp)
 QJS = ../third_party/quickjs
 QOBJ = $(patsubst $(QJS)/%.c,obj/%.o,$(wildcard $(QJS)/*.c))
 

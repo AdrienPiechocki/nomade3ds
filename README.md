@@ -108,3 +108,8 @@ JavaScript : moteur [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.10.1, 
 
 Dessins SVG : [nanosvg](https://github.com/memononen/nanosvg), licence zlib
 (`third_party/nanosvg/LICENSE.txt`). Masques, découpages et motifs ne sont pas rendus.
+
+## En cas de problème
+
+Le fichier `sdmc:/3ds/nomade3ds/log.txt` note les téléchargements faits par les scripts, leurs
+erreurs, les appuis et la durée des actions. Il repart de zéro à chaque lancement.
