@@ -35,6 +35,8 @@ public:
     void tick();                         // minuteries arrivées à échéance
 
     bool takeDirty();               // la page a changé : à remettre en forme
+    // Dessins SVG modifiés à l'intérieur seulement : à retracer sans remettre en page.
+    std::vector<const Node*> takeDirtyDrawings();
     // Simples changements de texte (compteurs, horloges) : {élément, avant, après}.
     struct TextChange { const Node* node; std::string before, after; };
     std::vector<TextChange> takeTextChanges();

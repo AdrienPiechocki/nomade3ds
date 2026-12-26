@@ -228,6 +228,19 @@ void App::applyScript(Tab& t) {
         }
         if (shown && !done) dirty = true;
     }
+    // Graphique modifié (curseur qu'on fait glisser) : lui seul est retracé.
+    std::vector<const Node*> drawings = d->script->takeDirtyDrawings();
+    if (!dirty && !drawings.empty()) {
+        auto start = std::chrono::steady_clock::now();
+        for (const Node* n : drawings)
+            if (!d->redraw(*n)) { dirty = true; break; }
+        if (!dirty) {
+            auto end = std::chrono::steady_clock::now();
+            logLine("graphiques retraces : " + std::to_string(drawings.size()) + " en " +
+                    std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count()) + " ms");
+            layoutPause_ = end + (end - start) * 2;
+        }
+    }
     if (dirty) {
         auto start = std::chrono::steady_clock::now();
         d->refresh();
@@ -538,7 +551,7 @@ void App::dragPage(const char* type, float px, float py) {
     applyScript(tab());
     // Sur console, chaque mouvement peut coûter cher : on attend autant qu'il a duré.
     auto end = std::chrono::steady_clock::now();
-    dragNext_ = end + (end - start);
+    dragNext_ = end + (end - start) / 4;
 }
 
 void App::tap(float px, float py) {
@@ -574,7 +587,20 @@ void App::tap(float px, float py) {
     if (hit->type == ItemType::Control) { activateControl(hit->ref); return; }
     // Copies : l'événement peut remettre la page en forme.
     std::string link = hit->link >= 0 ? d->links[hit->link] : "";
-    std::shared_ptr<Document> keep = tab().doc;
+    if (js) {
+        press_ = {tab().doc, node, link, hit->x, hit->y, hit->w, hit->h, false};
+        return;
+    }
+    if (!link.empty()) navigate(tab(), link, true);
+}
+
+void App::runPress() {
+    Press p;
+    std::swap(p, press_);
+    if (tab().doc != p.doc) return;
+    const Node* node = p.node;
+    std::string link = p.link;
+    std::shared_ptr<Document> keep = p.doc;
     if (!pageEvent(node, "tap") || link.empty()) return;
     if (text::startsWith(link, "javascript:")) {
         keep->script->eval(url::decode(link.substr(11)));
@@ -782,6 +808,11 @@ bool App::update(const Input& in) {
     frame_++;
     if (toastFrames_ > 0) toastFrames_--;
     poll();
+    if (press_.doc) {
+        // Une image est d'abord dessinée avec l'appui en évidence.
+        if (press_.shown) runPress();
+        else press_.shown = true;
+    }
     if (panel_ != Panel::None) updatePanel(in);
     else updatePage(in);
     return !quit_;

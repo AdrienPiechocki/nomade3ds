@@ -116,6 +116,16 @@ private:
     std::shared_ptr<Document> dragDoc_;
     std::chrono::steady_clock::time_point dragNext_;
     float tapX_ = 0, tapY_ = 0;  // point touché, dans la page
+    // Appui sur une page avec scripts : montré à l'écran avant d'être traité, car la
+    // page peut mettre plusieurs secondes à répondre.
+    struct Press {
+        std::shared_ptr<Document> doc;
+        const Node* node = nullptr;
+        std::string link;
+        float x = 0, y = 0, w = 0, h = 0;
+        bool shown = false;
+    } press_;
+    void runPress();
     float velX_ = 0, velY_ = 0;
     float overviewY_ = 0;  // figé pendant un glisser en mode zoom
 

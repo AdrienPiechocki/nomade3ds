@@ -73,6 +73,22 @@ class Layouter {
 public:
     Layouter(Document& d, const LayoutOptions& o, const FontMetrics& f) : d_(d), opt_(o), fm_(f) {}
 
+    bool redraw(const Node& n) {
+        auto style = d_.styleCache.find(&n);
+        if (style == d_.styleCache.end()) return false;
+        for (const Item& it : d_.items)  // les autres dessins affichés gardent leur place
+            if (it.drawing) drawn_.insert(it.node);
+        bool found = false;
+        for (Item& it : d_.items) {
+            if (it.node != &n || !it.drawing) continue;
+            std::shared_ptr<Image> img = trace(n, style->second, it.drawing->w, it.drawing->h);
+            if (!img) return false;
+            it.drawing = img;
+            found = true;
+        }
+        return found;
+    }
+
     void run() {
         d_.items.clear();
         d_.links.clear();
@@ -1258,5 +1274,11 @@ const Node* Document::pick(const Item& item, float x, float y) const {
 }
 
 void Document::layout(const LayoutOptions& opt, const FontMetrics& fm) {
+    laidOut_ = opt;
+    metrics_ = &fm;
     Layouter(*this, opt, fm).run();
+}
+
+bool Document::redraw(const Node& svg) {
+    return metrics_ && Layouter(*this, laidOut_, *metrics_).redraw(svg);
 }

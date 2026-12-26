@@ -58,6 +58,19 @@ static std::string words(const Document& d) {
 }
 
 int main() {
+    {   // Un dessin modifié de l'intérieur se retrace sans remettre la page en page.
+        auto d = runScripts("<svg id=s width=100 height=50 viewBox='0 0 100 50'><g id=c></g><rect width=10 height=10 /></svg>"
+                      "<button id=b onclick=\"document.getElementById('c').innerHTML='<circle r=5 cx=20 cy=20 />';"
+                      "document.getElementById('s').setAttribute('aria-valuenow','2')\">ok</button>", "");
+        const Node* b = find(d->dom.get(), "b");
+        assert(d->script->event(b, "click"));
+        assert(!d->script->takeDirty());
+        std::vector<const Node*> drawings = d->script->takeDirtyDrawings();
+        assert(drawings.size() == 1 && drawings[0] == find(d->dom.get(), "s"));
+        assert(d->redraw(*drawings[0]));
+        assert(std::string(text::substitute(0x2212)) == "-");
+    }
+
     scriptTimeLimits(3000, 1500, 400);
     const std::string b = "http://exemple.fr/a/b.html?x=1#h";
     assert(url::resolve(b, "c.html") == "http://exemple.fr/a/c.html");

@@ -73,6 +73,8 @@ struct Document {
     // Extrait formulaires, contrôles, images et titre. À appeler une fois.
     void collect();
     void layout(const LayoutOptions& opt, const FontMetrics& fm);
+    // Retrace un dessin dont seul l'intérieur a changé. false : il faut remettre en page.
+    bool redraw(const Node& svg);
     // Élément visé au point (x, y) de l'item : la forme précise dans un dessin SVG.
     const Node* pick(const Item& item, float x, float y) const;
 
@@ -90,5 +92,7 @@ struct Document {
     void refresh();
     // Nœuds retirés de la page mais encore tenus par les scripts.
     std::vector<std::unique_ptr<Node>> detached;
+    LayoutOptions laidOut_;  // réglages de la dernière mise en page
+    const FontMetrics* metrics_ = nullptr;
     std::shared_ptr<Script> script;  // en dernier : détruit avant la page
 };

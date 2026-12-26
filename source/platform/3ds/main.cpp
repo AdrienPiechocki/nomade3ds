@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <malloc.h>
+#include <set>
 #include <sys/stat.h>
 #include "../../core/http.hpp"
 #include "../../core/text.hpp"
@@ -31,6 +32,33 @@ float glyphWidth(u32 cp) {
 }
 float scaleFor(float size) { return size * 1.25f / gLineAtScale1; }
 
+// Texte réduit aux caractères de la police de la console : les autres sont remplacés par
+// un équivalent au lieu d'un « ? », et notés une fois dans le journal.
+std::string printable(const std::string& raw) {
+    const std::string s = text::displayable(raw);
+    const int missing = fontGetInfo(nullptr)->alterCharIndex;
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        size_t start = i;
+        uint32_t c = text::nextCodepoint(s, i);
+        if (c < 0x80 || fontGlyphIndexFromCodePoint(nullptr, c) != missing) {
+            out.append(s, start, i - start);
+            continue;
+        }
+        const char* other = text::substitute(c);
+        out += other;
+        static std::set<uint32_t> seen;
+        if (seen.size() < 64 && seen.insert(c).second) {
+            char line[64];
+            std::snprintf(line, sizeof line, "police : caractere absent U+%04lX%s", (unsigned long)c,
+                          *other ? "" : " (ignore)");
+            logLine(line);
+        }
+    }
+    return out;
+}
+
 void calibrate() {
     fontEnsureMapped();
     C2D_TextBuf buf = C2D_TextBufNew(64);
@@ -47,7 +75,7 @@ void calibrate() {
 
 struct Ctr : Platform {
     float width(const std::string& raw, float size, bool bold, bool mono) const override {
-        const std::string s = text::displayable(raw);
+        const std::string s = printable(raw);
         if (mono) {
             size_t n = 0;
             for (size_t i = 0; i < s.size(); n++) text::nextCodepoint(s, i);
@@ -153,7 +181,7 @@ struct CtrCanvas : Canvas {
         C2D_DrawText(&t, C2D_WithColor, x, y, 0.5f, scale, scale, color);
     }
     void text(const std::string& raw, float x, float y, float size, Color c, bool bold, bool mono) override {
-        const std::string s = text::displayable(raw);
+        const std::string s = printable(raw);
         if (s.empty() || y >= 240 || y + size * 1.3f <= 0 || x >= width) return;
         float scale = scaleFor(size);
         u32 color = rgba(c);

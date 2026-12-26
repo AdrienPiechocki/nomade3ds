@@ -128,6 +128,32 @@ std::string escapeHtml(const std::string& s) {
     return o;
 }
 
+const char* substitute(uint32_t c) {
+    switch (c) {
+    case 0x2212: case 0x2012: case 0x2013: case 0x2014: case 0x2015: return "-";
+    case 0x2018: case 0x2019: case 0x201a: case 0x2032: return "'";
+    case 0x201c: case 0x201d: case 0x201e: case 0x2033: return "\"";
+    case 0x2026: return "...";
+    case 0x2264: return "<=";
+    case 0x2265: return ">=";
+    case 0x2248: return "~";
+    case 0x2039: return "<";
+    case 0x203a: return ">";
+    case 0x2192: case 0x27f6: case 0x21d2: return "->";
+    case 0x2190: return "<-";
+    case 0x2191: case 0x25b2: case 0x25b4: return "^";
+    case 0x2193: case 0x25bc: case 0x25be: return "v";
+    case 0x25b6: case 0x25b8: return ">";
+    case 0x2022: case 0x25cf: case 0x25cb: return "\xc2\xb7";
+    case 0x2044: case 0x2215: return "/";
+    case 0x00a0: return " ";
+    case 0x0153: return "oe";
+    case 0x0152: return "OE";
+    case 0x20ac: return "EUR";
+    default: return "";  // pictogrammes et symboles sans équivalent
+    }
+}
+
 std::string displayable(const std::string& s) {
     std::string out;
     out.reserve(s.size());

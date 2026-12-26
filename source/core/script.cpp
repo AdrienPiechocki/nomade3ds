@@ -192,12 +192,16 @@ struct Script::Impl {
     const std::atomic<bool>* cancel = nullptr;
     Fetcher fetcher;
     bool expired = false, dirty = false;
+    std::vector<const Node*> drawings;  // dessins SVG seuls touchés
     std::vector<Script::TextChange> texts;
     float scroll = 0, wanted = -1;
 
     // Remplace un mot par un autre sans remettre la page en forme. Faux : cas général.
     bool retext(Node* element, const std::string& v) {
         if (!element || element->children.size() != 1 || !element->children[0]->isText() || control(element)) return false;
+        // Les textes d'un dessin font partie de son tracé.
+        for (const Node* p = element; p; p = p->parent)
+            if (p->tag == "svg") return false;
         // Les libellés des menus et des boutons sont recopiés : il faut les relire.
         if (element->tag == "option" || (element->parent && control(element->parent))) return false;
         std::string& old = element->children[0]->text;
@@ -241,12 +245,25 @@ struct Script::Impl {
         return nullptr;
     }
 
+    // Le contenu de « container » a changé. Dans un dessin, seul ce dessin est à refaire.
+    void changed(const Node* container) {
+        for (const Node* p = container; p; p = p->parent)
+            if (p->tag == "svg") {
+                for (const Node* n : drawings)
+                    if (n == p) return;
+                drawings.push_back(p);
+                return;
+            }
+        dirty = true;
+    }
+
     // Les nœuds retirés sont gardés : JavaScript peut encore les tenir.
     void detach(Node* n) {
         if (!n->parent) return;
+        const Node* parent = n->parent;
         std::unique_ptr<Node> u = take(n);
         if (u) d.detached.push_back(std::move(u));
-        dirty = true;
+        changed(parent);
     }
 
     bool insert(Node* parent, Node* child, Node* before) {
@@ -255,14 +272,16 @@ struct Script::Impl {
             if (p == child) return false;
         if (depthOf(parent) + heightOf(*child) > kMaxDepth) return false;
         if (before == child) return true;
+        const Node* from = child->parent;
         std::unique_ptr<Node> u = take(child);
         if (!u) return false;
+        if (from) changed(from);
         size_t at = parent->children.size();
         for (size_t i = 0; before && i < parent->children.size(); i++)
             if (parent->children[i].get() == before) at = i;
         u->parent = parent;
         parent->children.insert(parent->children.begin() + at, std::move(u));
-        dirty = true;
+        changed(parent);
         return true;
     }
 
@@ -291,7 +310,7 @@ struct Script::Impl {
             d.detached.push_back(std::move(u));
             if (insert(parent, c, before) && last) *last = c;
         }
-        dirty = true;
+        changed(parent);
     }
 
     void clear(Node* n) {
@@ -520,8 +539,10 @@ struct Script::Impl {
         case kText: return string(n->textContent());
         case kSetText:
             if (s.retext(n->isText() ? n->parent : n, str(1))) return JS_UNDEFINED;
-            if (n->isText()) n->text = str(1);
-            else {
+            if (n->isText()) {
+                n->text = str(1);
+                s.changed(n->parent);
+            } else {
                 std::string v = str(1);
                 s.clear(n);
                 if (!v.empty())
@@ -530,8 +551,8 @@ struct Script::Impl {
                     if (k->type == ControlType::TextArea) k->value = v;
                     else if (n->tag == "button") k->label = v;
                 }
+                s.changed(n);
             }
-            s.dirty = true;
             return JS_UNDEFINED;
         case kParent: return integer(s.id(n->parent));
         case kChildren: {
@@ -560,7 +581,8 @@ struct Script::Impl {
                 if (key == "value") k->value = v;
                 if (key == "checked") k->checked = op == kSet;
             }
-            s.dirty = true;
+            // La taille du dessin lui-même peut changer, sauf pour ses seules descriptions.
+            s.changed(n->tag == "svg" && key.compare(0, 5, "aria-") == 0 ? n : n->parent);
             return JS_UNDEFINED;
         }
         case kClone: {
@@ -588,7 +610,7 @@ struct Script::Impl {
         case kSetHtml:
             s.clear(n);
             s.fragment(n, nullptr, str(1));
-            s.dirty = true;
+            s.changed(n);
             return JS_UNDEFINED;
         case kInsertHtml: s.fragment(n, node(1), str(2)); return JS_UNDEFINED;
         case kQuery: {
@@ -764,6 +786,11 @@ float Script::takeScroll() {
     return y >= 0 && std::fabs(y - p_->scroll) > 1 ? y : -1;
 }
 
+std::vector<const Node*> Script::takeDirtyDrawings() {
+    std::vector<const Node*> d;
+    d.swap(p_->drawings);
+    return d;
+}
 bool Script::takeDirty() {
     bool d = p_->dirty;
     p_->dirty = false;

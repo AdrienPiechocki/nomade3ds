@@ -128,6 +128,9 @@ void App::drawPage(Canvas& c, float camX, float camY, float scale, float ox, flo
         }
         }
     }
+    if (highlight && press_.doc.get() == d)
+        c.rect(std::floor((press_.x - camX) * scale + ox) - 2, std::floor((press_.y - camY) * scale + oy) - 2,
+               press_.w * scale + 4, press_.h * scale + 4, (th.accent & 0xffffff00) | 0x70);
 }
 
 void App::drawToolbar(Canvas& c) {
