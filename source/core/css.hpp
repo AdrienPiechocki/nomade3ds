@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 #include <unordered_map>
 
 using Color = uint32_t;  // 0xRRGGBBAA ; alpha nul = aucune
@@ -48,7 +49,8 @@ struct Style {
     Len margin[4], padding[4];
     float border[4] = {0, 0, 0, 0};
     Color borderColor[4] = {0, 0, 0, 0};
-    Len width, maxWidth, minWidth;
+    Len width, maxWidth, minWidth, height;
+    bool absolute = false;    // hors du flux (position absolue)
     bool borderBox = false;
     bool contain = false;     // contient ses flottants (overflow, flow-root)
     int8_t floating = 0;      // -1 gauche, 1 droite
@@ -72,11 +74,18 @@ struct Rule {
     int weight = 0;
 };
 
+bool parseColor(const std::string& v, Color& out);
+
 class StyleSheet {
 public:
     void add(const std::string& css, int viewportWidth);
     Style compute(const Node& node, const Style& parent, float baseSize, bool authorStyles) const;
     size_t ruleCount() const { return rules_.size(); }
+    // Déclarations qui s'appliquent à l'élément, de la plus faible à la plus forte.
+    using Decls = std::vector<std::pair<std::string, std::string>>;
+    void declarations(const Node& node, Decls& out) const;
+    // Remplace les var(--nom).
+    std::string resolve(const std::string& value, const Vars* vars) const;
 
 private:
     void block(const std::string& css, size_t& i, int viewportWidth, int depth);

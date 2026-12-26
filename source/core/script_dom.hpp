@@ -454,7 +454,8 @@ Object.assign(g, {
   prompt: () => null,
   scrollTo: nothing, scrollBy: nothing, scroll: nothing, open: u => { if (u) N.navigate(String(u)); return null; }, close: nothing,
   getComputedStyle: e => ({ getPropertyValue: n => e.style.getPropertyValue(n), display: e.style.display, visibility: e.style.visibility }),
-  matchMedia: () => ({ matches: false, addListener: nothing, removeListener: nothing, addEventListener: nothing, removeEventListener: nothing }),
+  // Sans animations, les pages montrent directement leur état final.
+  matchMedia: q => ({ matches: /prefers-reduced-motion:\s*reduce/.test(q), addListener: nothing, removeListener: nothing, addEventListener: nothing, removeEventListener: nothing }),
   addEventListener: (t, f) => Target.prototype.addEventListener.call(win, t, f),
   removeEventListener: (t, f) => Target.prototype.removeEventListener.call(win, t, f),
   dispatchEvent: e => dispatch(g, e),

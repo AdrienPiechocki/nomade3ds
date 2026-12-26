@@ -84,8 +84,16 @@ void App::drawPage(Canvas& c, float camX, float camY, float scale, float ox, flo
             break;
         }
         case ItemType::Image: {
-            Image* img = d->images[it.ref].image.get();
+            Image* img = it.drawing ? it.drawing.get() : d->images[it.ref].image.get();
             if (img) c.image(*img, x, y, w, h);
+            if (img && img->w > 0) {  // textes d'un dessin SVG
+                float k = w / img->w;
+                for (const ImageLabel& l : img->labels) {
+                    float size = l.size * k, lx = x + l.x * k;
+                    if (l.anchor) lx -= pf_.width(l.text, size, l.bold, false) * l.anchor / 2;  // milieu ou fin
+                    c.text(l.text, lx, y + l.y * k - size * 0.98f, size, l.color, l.bold, false);
+                }
+            }
             if (it.link >= 0) c.rect(x, y + h - 1, w, 1, th.link);
             break;
         }

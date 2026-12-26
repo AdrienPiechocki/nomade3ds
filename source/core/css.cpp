@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <unordered_set>
 
+bool parseColor(const std::string& v, Color& out);
+
 namespace {
 const size_t kMaxRules = 12000;
 
@@ -40,7 +42,10 @@ Decls parseDecls(const std::string& body) {
         "border-left-width", "border-right-width", "border-top-color", "border-bottom-color",
         "border-left-color", "border-right-color", "flex", "flex-direction", "flex-wrap", "flex-flow",
         "flex-grow", "flex-basis", "justify-content", "align-items", "gap", "row-gap", "column-gap",
-        "grid-gap", "grid-template-columns", "grid-column", "grid-column-end"};
+        "grid-gap", "grid-template-columns", "grid-column", "grid-column-end",
+        // Dessins SVG
+        "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-dasharray", "stroke-linecap",
+        "stroke-linejoin", "fill-rule", "text-anchor", "vector-effect", "stop-color", "stop-opacity"};
     Decls out;
     for (const std::string& d : split(body, ';')) {
         size_t c = d.find(':');
@@ -552,7 +557,7 @@ void defaults(const Node& n, Style& s, float base) {
     float em = s.size;
     auto px = [](float v) { return Len{v, Len::Px}; };
     auto vertical = [&](float v) { s.margin[kSideTop] = s.margin[kSideBottom] = px(v); };
-    if (is({"head", "script", "style", "title", "meta", "link", "template", "svg", "option",
+    if (is({"head", "script", "style", "title", "meta", "link", "template", "option",
             "datalist", "dialog", "canvas", "map", "base"})) s.display = Display::None;
     else if (is({"html", "body", "div", "form", "header", "footer", "nav", "main", "section", "article",
                  "aside", "figure", "figcaption", "address", "fieldset", "legend", "noscript", "details",
@@ -589,8 +594,48 @@ void defaults(const Node& n, Style& s, float base) {
 }
 }
 
+// color-mix(in oklab, A 30%, B) : mélange dans l'espace RVB, assez proche à l'écran.
+static bool colorMix(const std::string& v, Color& out) {
+    std::vector<std::string> parts;
+    int depth = 0;
+    std::string cur;
+    for (size_t i = v.find('(') + 1; i < v.size(); i++) {
+        char c = v[i];
+        if (c == '(') depth++;
+        if (c == ')' && depth-- == 0) break;
+        if (c == ',' && depth == 0) { parts.push_back(text::trim(cur)); cur.clear(); }
+        else cur += c;
+    }
+    parts.push_back(text::trim(cur));
+    if (parts.size() != 3) return false;
+    Color color[2];
+    float share[2] = {-1, -1};
+    for (int k = 0; k < 2; k++) {
+        std::string p = parts[k + 1];
+        size_t percent = p.rfind('%');
+        if (percent != std::string::npos && percent == p.size() - 1) {
+            size_t from = p.find_last_of(" )", percent);
+            if (from == std::string::npos) return false;
+            share[k] = strtof(p.c_str() + from + 1, nullptr) / 100;
+            p = text::trim(p.substr(0, from + 1));
+        }
+        if (p == "transparent") color[k] = 0;
+        else if (!parseColor(p, color[k])) return false;
+    }
+    if (share[0] < 0) share[0] = share[1] < 0 ? 0.5f : 1 - share[1];
+    if (share[1] < 0) share[1] = 1 - share[0];
+    float a0 = (color[0] & 255) * share[0], a1 = (color[1] & 255) * share[1], alpha = a0 + a1;
+    out = 0;
+    if (alpha <= 0) return true;
+    for (int shift = 24; shift >= 8; shift -= 8)
+        out |= Color(std::min(255.0f, (((color[0] >> shift) & 255) * a0 + ((color[1] >> shift) & 255) * a1) / alpha)) << shift;
+    out |= Color(std::min(255.0f, alpha));
+    return true;
+}
+
 bool parseColor(const std::string& v, Color& out) {
     if (v.empty()) return false;
+    if (text::startsWith(v, "color-mix(")) return colorMix(v, out);
     if (v[0] == '#') {
         std::string h = v.substr(1);
         if (h.size() == 3 || h.size() == 4) { std::string e; for (char c : h) { e += c; e += c; } h = e; }
@@ -658,6 +703,7 @@ bool parseColor(const std::string& v, Color& out) {
     for (const auto& n : names) if (v == n.first) { out = n.second; return true; }
     return false;
 }
+
 
 void StyleSheet::add(const std::string& src, int viewportWidth) {
     std::string css;
@@ -769,6 +815,56 @@ Style StyleSheet::compute(const Node& node, const Style& parent, float base, boo
         if (node.tag != "img") apply(s, "text-align", v, parent, base, natural);
     }
 
+    Decls decls;
+    declarations(node, decls);
+
+    // 1) les variables de l'élément, 2) la taille de police, 3) le reste.
+    std::shared_ptr<Vars> own;
+    for (const auto& d : decls) {
+        if (d.first[0] != '-') continue;
+        if (!own) { own = std::make_shared<Vars>(); own->parent = parent.vars; }
+        if (own->own.size() < 600) own->own[d.first] = d.second;
+    }
+    if (own) s.vars = own;
+
+    bool offscreen = false, absolute = false, zeroBox = false, clipped = false, faded = false, flat = false;
+    for (int pass = 0; pass < 2; pass++) {
+        for (const auto& d : decls) {
+            const std::string& k = d.first;
+            if (k[0] == '-' || (k.compare(0, 4, "font") == 0) != (pass == 0)) continue;
+            const bool indirect = d.second.find("var(") != std::string::npos;
+            const std::string v = indirect ? text::trim(substitute(d.second, s.vars.get(), 0)) : d.second;
+            if (v.empty()) continue;
+            if (k == "position") absolute = v == "absolute" || v == "fixed";
+            else if (k == "left") offscreen = atoi(v.c_str()) <= -999;
+            else if (k == "opacity") faded = strtof(v.c_str(), nullptr) == 0;
+            else if (k == "height" || k == "max-height") {
+                if (k == "height") s.height = length(v, s.size, base);
+                zeroBox |= v == "0" || v == "0px" || v == "1px";
+                if (k == "max-height") flat = v == "0" || v == "0px";
+                continue;
+            }
+            if (k == "width") zeroBox |= v == "0" || v == "0px" || v == "1px";
+            if (k == "overflow") clipped = v == "hidden";
+            if (authorStyles || k == "display" || k == "visibility") apply(s, k, v, parent, base, natural);
+        }
+    }
+    s.absolute = absolute;
+    // Textes réservés aux lecteurs d'écran, menus repliés ou transparents : cachés.
+    if (absolute && (offscreen || faded || (zeroBox && clipped))) s.display = Display::None;
+    if (flat && clipped) s.display = Display::None;
+    // Les fenêtres « popover » ne s'ouvrent que par script.
+    if (node.attr("hidden") || node.attr("popover")) s.display = Display::None;
+    // Un élément flottant ou centré se comporte comme un bloc.
+    if (s.floating && s.display == Display::Inline) s.display = Display::Block;
+    return s;
+}
+
+std::string StyleSheet::resolve(const std::string& value, const Vars* vars) const {
+    return value.find("var(") == std::string::npos ? value : substitute(value, vars, 0);
+}
+
+void StyleSheet::declarations(const Node& node, Decls& decls) const {
     std::vector<std::pair<int, uint32_t>> hits;
     auto consider = [&](const std::string& key) {
         auto it = index_.find(key);
@@ -792,7 +888,6 @@ Style StyleSheet::compute(const Node& node, const Style& parent, float base, boo
     }
     std::sort(hits.begin(), hits.end());
 
-    Decls decls;
     for (const auto& h : hits)
         decls.insert(decls.end(), rules_[h.second].decls.begin(), rules_[h.second].decls.end());
     if (const std::string* st = node.attr("style")) {
@@ -803,42 +898,4 @@ Style StyleSheet::compute(const Node& node, const Style& parent, float base, boo
                           [](const std::pair<std::string, std::string>& d) { return d.first[0] != '!'; });
     for (auto& d : decls) if (d.first[0] == '!') d.first.erase(0, 1);
 
-    // 1) les variables de l'élément, 2) la taille de police, 3) le reste.
-    std::shared_ptr<Vars> own;
-    for (const auto& d : decls) {
-        if (d.first[0] != '-') continue;
-        if (!own) { own = std::make_shared<Vars>(); own->parent = parent.vars; }
-        if (own->own.size() < 600) own->own[d.first] = d.second;
-    }
-    if (own) s.vars = own;
-
-    bool offscreen = false, absolute = false, zeroBox = false, clipped = false, faded = false, flat = false;
-    for (int pass = 0; pass < 2; pass++) {
-        for (const auto& d : decls) {
-            const std::string& k = d.first;
-            if (k[0] == '-' || (k.compare(0, 4, "font") == 0) != (pass == 0)) continue;
-            const bool indirect = d.second.find("var(") != std::string::npos;
-            const std::string v = indirect ? text::trim(substitute(d.second, s.vars.get(), 0)) : d.second;
-            if (v.empty()) continue;
-            if (k == "position") absolute = v == "absolute" || v == "fixed";
-            else if (k == "left") offscreen = atoi(v.c_str()) <= -999;
-            else if (k == "opacity") faded = strtof(v.c_str(), nullptr) == 0;
-            else if (k == "height" || k == "max-height") {
-                zeroBox |= v == "0" || v == "0px" || v == "1px";
-                if (k == "max-height") flat = v == "0" || v == "0px";
-                continue;
-            }
-            if (k == "width") zeroBox |= v == "0" || v == "0px" || v == "1px";
-            if (k == "overflow") clipped = v == "hidden";
-            if (authorStyles || k == "display" || k == "visibility") apply(s, k, v, parent, base, natural);
-        }
-    }
-    // Textes réservés aux lecteurs d'écran, menus repliés ou transparents : cachés.
-    if (absolute && (offscreen || faded || (zeroBox && clipped))) s.display = Display::None;
-    if (flat && clipped) s.display = Display::None;
-    // Les fenêtres « popover » ne s'ouvrent que par script.
-    if (node.attr("hidden") || node.attr("popover")) s.display = Display::None;
-    // Un élément flottant ou centré se comporte comme un bloc.
-    if (s.floating && s.display == Display::Inline) s.display = Display::Block;
-    return s;
 }

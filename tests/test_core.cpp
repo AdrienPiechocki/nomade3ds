@@ -166,7 +166,23 @@ int main() {
           "document.getElementById('f').elements.q.value + document.querySelector('#t').textContent;</script>", "1\xe2\x80\xaf" "234,5 2026-12-26 zg ");
     assert(words(*render("<p>non</p><p>x</p>", "@container c (max-width: 520px) { p { display: none } }")) == "");
     assert(words(*render("<p>oui</p>", "@container (min-width: 900px) { p { display: none } }")) == "oui ");
-    assert(words(*render("<a href=/ aria-label=Accueil><svg><path d=x></svg></a>")) == "Accueil ");
+    {
+        auto d = render("<svg viewBox='0 0 100 50' width=100><rect x=0 y=0 width=50 height=50 class=r />"
+                        "<text x=50 y=20 text-anchor=middle>mot</text><defs><path d='M0 0H9'/></defs></svg>",
+                        ":root{--c: color-mix(in srgb, #ff0000 50%, #0000ff)} .r{fill:var(--c)}");
+        const Item* pic = nullptr;
+        for (const Item& i : d->items)
+            if (i.type == ItemType::Image) pic = &i;
+        assert(pic && pic->drawing && pic->w == 100 && pic->h == 50);
+        const Image& img = *pic->drawing;
+        const uint8_t* px = &img.rgba[(10 * 100 + 10) * 4];
+        assert(px[0] == 127 && px[1] == 0 && px[2] == 127 && px[3] == 255 && img.rgba[(10 * 100 + 90) * 4 + 3] == 0);
+        assert(img.labels.size() == 1 && img.labels[0].text == "mot" && img.labels[0].x == 50 && img.labels[0].anchor == 1);
+        const std::shared_ptr<Image> before = pic->drawing;
+        d->layout(LayoutOptions(), fm);
+        for (const Item& i : d->items)
+            if (i.type == ItemType::Image) assert(i.drawing == before);
+    }
     {
         auto d = runScripts("<div id=menu hidden>contenu</div><div id=b>voir plus</div><a id=l href=/x>lien</a>"
                             "<input id=i value=un><input type=checkbox id=c><script>"

@@ -18,16 +18,6 @@ std::string collapse(const std::string& s) {
     return o;
 }
 
-// Du texte ou une image à montrer ? Les dessins SVG ne sont pas affichés.
-bool hasContent(const Node& n) {
-    if (n.isText()) return n.text.find_first_not_of(" \t\r\n\f") != std::string::npos;
-    if (n.tag == "svg" || n.tag == "style" || n.tag == "script") return false;
-    if (n.tag == "img" || n.tag == "input") return true;
-    for (const auto& c : n.children)
-        if (hasContent(*c)) return true;
-    return false;
-}
-
 struct Collector {
     Document& d;
     std::map<std::string, int> imageByUrl;
@@ -36,14 +26,7 @@ struct Collector {
     void walk(const Node& n, int form) {
         if (n.isText()) return;
         const std::string& t = n.tag;
-        // Lien fait d'un seul dessin (logo, icône) : son libellé le remplace.
-        if (t == "a" && n.attr("aria-label") && !hasContent(n)) {
-            Node& link = const_cast<Node&>(n);  // la page nous appartient
-            std::unique_ptr<Node> label(new Node);
-            label->text = n.get("aria-label");
-            label->parent = &link;
-            link.children.push_back(std::move(label));
-        }
+        if (t == "svg") return;  // ses <title> et <image> ne concernent que le dessin
         if (t == "title" && d.title.empty()) d.title = collapse(n.textContent());
         else if (t == "base" && n.attr("href")) base = url::resolve(base, n.get("href"));
         else if (t == "form") {

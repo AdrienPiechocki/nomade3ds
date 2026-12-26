@@ -46,7 +46,7 @@ Le texte copié se colle avec le bouton « Coller » du clavier.
 - JavaScript limité (Paramètres → JavaScript, désactivé par défaut) : menus, boutons,
   contenus simples, données lues par `fetch` pendant le chargement (lecture seule,
   10 requêtes au plus). Les sites bâtis avec React, Vue, etc. restent souvent vides : pas
-  de `XMLHttpRequest`, de modules, de canvas, de graphiques SVG ni d'animations. Un script trop long ou trop gourmand est interrompu.
+  de `XMLHttpRequest`, de modules, de canvas ni d'animations. Un script trop long ou trop gourmand est interrompu.
 - TLS 1.2 au maximum (mbedTLS 2.28) : un site exigeant TLS 1.3 est refusé.
 - CSS partiel. Pris en charge : marges, bordures, largeurs, flottants,
   `inline-block`, flexbox, grille simple, variables et `calc()`. Non pris en charge :
@@ -102,3 +102,6 @@ La croix retire une entrée ; « Effacer les cookies et l'historique » (Paramè
 
 JavaScript : moteur [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.10.1, licence MIT
 (`third_party/quickjs/LICENSE`).
+
+Dessins SVG : [nanosvg](https://github.com/memononen/nanosvg), licence zlib
+(`third_party/nanosvg/LICENSE.txt`). Masques, découpages et motifs ne sont pas rendus.

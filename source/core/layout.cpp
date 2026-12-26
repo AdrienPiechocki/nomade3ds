@@ -1,3 +1,4 @@
+#include "svg.hpp"
 #include "lang.hpp"
 #include "document.hpp"
 #include "text.hpp"
@@ -140,6 +141,7 @@ private:
             return;
         }
         if (t == "img") { image(n, s, ctx); return; }
+        if (t == "svg") { drawing(n, s, ctx); return; }
         auto ctl = d_.controlIndex.find(&n);
         if (ctl != d_.controlIndex.end()) { control(ctl->second, s, ctx); return; }
         if (t == "iframe") {
@@ -598,6 +600,53 @@ private:
         align_ = saved;
     }
 
+    // Trace un <svg> (ou reprend le tracé précédent).
+    std::shared_ptr<Image> trace(const Node& n, const Style& s, int w, int h) {
+        const size_t kBudget = 5 * 1024 * 1024;
+        SvgSource src = svgSource(n, *d_.dom, d_.css, s, w, h, opt_.authorStyles);
+        std::string key = src.shapes;
+        for (const ImageLabel& l : src.labels)
+            key += l.text + std::to_string(int(l.x)) + ',' + std::to_string(int(l.y)) + ',' + std::to_string(l.color);
+        size_t hash = std::hash<std::string>()(key);
+        auto found = d_.drawings.find(&n);
+        if (found != d_.drawings.end() && found->second.first == hash) return found->second.second;
+        auto pow2 = [](int v) { int p = 8; while (p < v) p *= 2; return size_t(p); };
+        auto cost = [&](const Image& i) { return pow2(i.w) * pow2(i.h) * 4; };
+        if (found != d_.drawings.end()) {
+            if (found->second.second) d_.drawingBytes -= cost(*found->second.second);
+            d_.drawings.erase(found);
+        }
+        if (d_.drawingBytes + pow2(w) * pow2(h) * 4 > kBudget) return nullptr;
+        std::shared_ptr<Image> img = svgRender(std::move(src), w, h);
+        if (img) d_.drawingBytes += cost(*img);
+        d_.drawings[&n] = {hash, img};
+        return img;
+    }
+
+    void drawing(const Node& n, const Style& s, const Ctx& ctx) {
+        SvgSize size = svgSize(n, s, right_ - left_);
+        if (!opt_.showImages || size.w < 4 || size.h < 4) return;
+        // Les grands décors placés derrière le texte le repousseraient.
+        if (s.absolute && size.w > 200 && n.get("aria-hidden") == "true") return;
+        Item it;
+        it.node = cur_;
+        it.type = ItemType::Image;
+        it.drawing = trace(n, s, int(size.w), int(size.h));
+        if (!it.drawing) return;
+        it.link = ctx.link;
+        it.w = size.w;
+        it.h = size.h;
+        it.spaceBefore = pendingSpace_;
+        pendingSpace_ = false;
+        bool isBlock = s.display == Display::Block;
+        if (isBlock) flush();
+        Align saved = align_;
+        if (isBlock && s.margin[kSideLeft].unit == Len::Auto) align_ = Align::Center;
+        placeItem(std::move(it), fm_.width(" ", s.size, false, false));
+        if (isBlock) flush();
+        align_ = saved;
+    }
+
     float controlWidth(const Control& c, float size) const {
         switch (c.type) {
         case ControlType::Hidden:
@@ -664,7 +713,7 @@ private:
         float saveL = left_, saveR = right_;
         lastMargin_ = 0;
         const Node& n = *c.node;
-        bool plain = n.isText() || n.tag == "img" || n.tag == "br" || d_.controlIndex.count(&n);
+        bool plain = n.isText() || n.tag == "img" || n.tag == "svg" || n.tag == "br" || d_.controlIndex.count(&n);
         if (plain) {
             left_ = x;
             right_ = x + std::max(outer, 8.0f);
@@ -781,7 +830,7 @@ private:
             size_t from = d_.items.size();
             frame_ = Frame();
             flexItem(c, s, ctx, x, w);
-            bool box = c.style && !c.node->isText() && c.node->tag != "img" && !d_.controlIndex.count(c.node);
+            bool box = c.style && !c.node->isText() && c.node->tag != "img" && c.node->tag != "svg" && !d_.controlIndex.count(c.node);
             ranges.push_back({from, d_.items.size(), y_ - top, box ? frame_ : Frame()});
             bottom = std::max(bottom, y_);
             x += w + between;
@@ -887,6 +936,10 @@ private:
         if (ctl != d_.controlIndex.end()) {
             w.max = std::min(controlWidth(d_.controls[ctl->second], s.size), 190.0f);
             w.min = std::min(w.max, 60.0f);
+        } else if (n.tag == "svg") {
+            SvgSize size = svgSize(n, s, opt_.width);
+            w.max = size.w;
+            w.min = std::min(size.w, 48.0f);
         } else if (n.tag == "img") {
             auto it = d_.imageIndex.find(&n);
             float x = atof(n.get("width").c_str());
@@ -928,7 +981,7 @@ private:
         }
         if (s.display != Display::Inline) {
             Box b = boxOf(s, 392);
-            if (s.width.unit == Len::Px && n.tag != "img") w.min = w.max = s.width.v;
+            if (s.width.unit == Len::Px && n.tag != "img" && n.tag != "svg") w.min = w.max = s.width.v;
             float frame = b.left() + b.right();
             w.min += frame;
             w.max += frame;

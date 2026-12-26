@@ -24,6 +24,7 @@ struct Item {
     int ref = -1;     // contrôle ou image
     std::string text;
     const Node* node = nullptr;  // élément d'origine, pour les événements JavaScript
+    std::shared_ptr<Image> drawing;  // dessin SVG (Image), à la place de ref
 };
 
 enum class ControlType : uint8_t { Text, Password, Checkbox, Radio, Submit, Button, Hidden, Select, TextArea };
@@ -70,6 +71,9 @@ struct Document {
     void layout(const LayoutOptions& opt, const FontMetrics& fm);
 
     std::unordered_map<const Node*, int> controlIndex, imageIndex;
+    // Dessins SVG déjà tracés, repris tant que leur contenu ne change pas.
+    std::unordered_map<const Node*, std::pair<size_t, std::shared_ptr<Image>>> drawings;
+    size_t drawingBytes = 0;  // mémoire vidéo qu'ils occupent
     // Styles calculés, réutilisés quand on remet en page (arrivée des images).
     std::unordered_map<const Node*, Style> styleCache;
     float styleBase = 0;

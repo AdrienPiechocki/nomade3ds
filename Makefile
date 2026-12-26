@@ -37,7 +37,7 @@ CPPFILES       := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 export LD      := $(CXX)
 export CFILES  := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 export OFILES  := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o)
-export INCLUDE := $(foreach dir,$(LIBDIRS),-I$(dir)/include) -I$(CURDIR)/$(BUILD) -I$(CURDIR)/third_party/quickjs
+export INCLUDE := $(foreach dir,$(LIBDIRS),-I$(dir)/include) -I$(CURDIR)/$(BUILD) -I$(CURDIR)/third_party/quickjs -I$(CURDIR)/third_party/nanosvg
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 export APP_ICON := $(TOPDIR)/meta/icon.png
 export _3DSXDEPS := $(OUTPUT).smdh
