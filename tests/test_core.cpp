@@ -168,6 +168,15 @@ int main() {
     assert(words(*render("<p>oui</p>", "@container (min-width: 900px) { p { display: none } }")) == "oui ");
     assert(text::displayable("€\u2060/\u2060L 12\u202f€ a\u00adb") == "€/L 12 € ab");
     {
+        std::string code = "<pre>  int x = 1;\n" + std::string(40, 'a') + " " + std::string(200, 'b') + "</pre>";
+        auto d = render(code.c_str(), "");
+        assert(d->contentWidth == LayoutOptions().width);
+        std::string all;
+        for (const Item& it : d->items)
+            if (it.type == ItemType::Text) { assert(it.x + it.w <= d->contentWidth); all += it.text; }
+        assert(all == "  int x = 1;" + std::string(40, 'a') + " " + std::string(200, 'b'));
+    }
+    {
         auto d = render("<p data-t='jour'>a</p><p data-t='nuit' lang=fr-CA>b</p>",
                         "p[data-t=\"jour\"]{color:#ff0000} p[lang|=fr][data-t^=nu]{color:#00ff00}");
         std::vector<uint32_t> colors;

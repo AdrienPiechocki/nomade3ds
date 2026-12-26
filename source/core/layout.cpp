@@ -510,7 +510,39 @@ private:
         }
     }
 
-    // Texte préformaté : les lignes longues élargissent la page (défilement horizontal).
+    void preLine(std::string rest, const Style& s, const Ctx& ctx) {
+        while (!rest.empty() && !full()) {
+            if (line_.empty()) startLine(20);
+            float avail = right_ - lineX_, used = 0;
+            size_t fit = 0, space = 0;  // octets qui tiennent, et dernière coupure propre
+            while (fit < rest.size()) {
+                size_t j = fit;
+                text::nextCodepoint(rest, j);
+                float cw = fm_.width(rest.substr(fit, j - fit), s.size, s.bold, s.mono);
+                if (used + cw > avail) break;
+                used += cw;
+                if (rest[fit] == ' ') space = j;
+                fit = j;
+            }
+            if (fit < rest.size()) {
+                if (space > fit / 2) fit = space;
+                else if (!line_.empty() && used < avail / 2) { flush(); continue; }
+                if (!fit) text::nextCodepoint(rest, fit);  // cadre minuscule : au moins un caractère
+            }
+            Piece p;
+            p.item = textItem(rest.substr(0, fit), s, ctx);
+            p.item.w = fm_.width(p.item.text, s.size, s.bold, s.mono);
+            p.item.x = lineX_;
+            lineX_ += p.item.w;
+            line_.push_back(std::move(p));
+            lastMargin_ = 0;
+            rest.erase(0, fit);
+            if (!rest.empty()) flush();
+        }
+    }
+
+    // Texte préformaté : les lignes et les espaces sont gardés, et une ligne trop longue
+    // revient à la ligne pour rester dans son cadre.
     void preRun(const std::string& str, const Style& s, const Ctx& ctx) {
         size_t i = 0;
         while (i <= str.size() && !full()) {
@@ -523,16 +555,7 @@ private:
                 else if (c != '\r') exp += c;
             }
             if (exp.size() > 600) exp.resize(600);
-            if (!exp.empty()) {
-                Piece p;
-                p.item = textItem(exp, s, ctx);
-                p.item.w = fm_.width(exp, s.size, s.bold, s.mono);
-                if (line_.empty()) startLine(20);
-                p.item.x = lineX_;
-                lineX_ += p.item.w;
-                line_.push_back(std::move(p));
-                lastMargin_ = 0;
-            }
+            preLine(exp, s, ctx);
             if (last) break;
             if (line_.empty()) { if (i > 0) y_ += lineHeight(s); }
             else flush();
