@@ -4,6 +4,9 @@
 
 namespace text {
 uint32_t nextCodepoint(const std::string& s, size_t& i);
+// Pour une police limitée : retire les caractères invisibles (liants, césure) et remplace
+// les espaces et traits d'union spéciaux par les ordinaires.
+std::string displayable(const std::string& s);
 void appendUtf8(std::string& out, uint32_t cp);
 std::string lower(std::string s);
 std::string trim(const std::string& s);

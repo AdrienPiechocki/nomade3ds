@@ -45,7 +45,8 @@ void calibrate() {
 }
 
 struct Ctr : Platform {
-    float width(const std::string& s, float size, bool bold, bool mono) const override {
+    float width(const std::string& raw, float size, bool bold, bool mono) const override {
+        const std::string s = text::displayable(raw);
         if (mono) {
             size_t n = 0;
             for (size_t i = 0; i < s.size(); n++) text::nextCodepoint(s, i);
@@ -146,7 +147,8 @@ struct CtrCanvas : Canvas {
         C2D_TextParse(&t, buf, s);
         C2D_DrawText(&t, C2D_WithColor, x, y, 0.5f, scale, scale, color);
     }
-    void text(const std::string& s, float x, float y, float size, Color c, bool bold, bool mono) override {
+    void text(const std::string& raw, float x, float y, float size, Color c, bool bold, bool mono) override {
+        const std::string s = text::displayable(raw);
         if (s.empty() || y >= 240 || y + size * 1.3f <= 0 || x >= width) return;
         float scale = scaleFor(size);
         u32 color = rgba(c);

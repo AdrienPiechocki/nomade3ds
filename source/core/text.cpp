@@ -127,4 +127,19 @@ std::string escapeHtml(const std::string& s) {
     }
     return o;
 }
+
+std::string displayable(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        size_t start = i;
+        uint32_t c = nextCodepoint(s, i);
+        if (c == 0xad || (c >= 0x200b && c <= 0x200f) || (c >= 0x2060 && c <= 0x2064) || c == 0xfeff ||
+            (c >= 0xfe00 && c <= 0xfe0f)) continue;
+        if ((c >= 0x2000 && c <= 0x200a) || c == 0x202f || c == 0x205f) out += ' ';
+        else if (c == 0x2010 || c == 0x2011) out += '-';
+        else out.append(s, start, i - start);
+    }
+    return out;
+}
 }

@@ -166,6 +166,7 @@ int main() {
           "document.getElementById('f').elements.q.value + document.querySelector('#t').textContent;</script>", "1\xe2\x80\xaf" "234,5 2026-12-26 zg ");
     assert(words(*render("<p>non</p><p>x</p>", "@container c (max-width: 520px) { p { display: none } }")) == "");
     assert(words(*render("<p>oui</p>", "@container (min-width: 900px) { p { display: none } }")) == "oui ");
+    assert(text::displayable("€\u2060/\u2060L 12\u202f€ a\u00adb") == "€/L 12 € ab");
     {
         auto d = render("<p data-t='jour'>a</p><p data-t='nuit' lang=fr-CA>b</p>",
                         "p[data-t=\"jour\"]{color:#ff0000} p[lang|=fr][data-t^=nu]{color:#00ff00}");
@@ -190,6 +191,12 @@ int main() {
         d->layout(LayoutOptions(), fm);
         for (const Item& i : d->items)
             if (i.type == ItemType::Image) assert(i.drawing == before);
+        // Un élément qui disparaît rend la mémoire de son dessin.
+        Node* body = d->dom->children[0]->children.back().get();
+        body->children.clear();
+        d->refresh();
+        d->layout(LayoutOptions(), fm);
+        assert(d->drawings.empty() && d->drawingBytes == 0);
     }
     {
         auto d = runScripts("<div id=menu hidden>contenu</div><div id=b>voir plus</div><a id=l href=/x>lien</a>"

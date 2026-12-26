@@ -3,6 +3,7 @@
 #include "document.hpp"
 #include "text.hpp"
 #include "url.hpp"
+#include <unordered_set>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -92,10 +93,12 @@ public:
         flush();
         clearFloats(0);
         d_.height = y_ + 6;
+        forgetDrawings();
     }
 
 private:
     const Node* cur_ = nullptr;
+    std::unordered_set<const Node*> drawn_;  // dessins repris par cette mise en forme
     struct Current {
         Layouter& l;
         const Node* node;
@@ -616,6 +619,7 @@ private:
         for (const ImageLabel& l : src.labels)
             key += l.text + std::to_string(int(l.x)) + ',' + std::to_string(int(l.y)) + ',' + std::to_string(l.color);
         size_t hash = std::hash<std::string>()(key);
+        drawn_.insert(&n);
         auto found = d_.drawings.find(&n);
         if (found != d_.drawings.end() && found->second.first == hash) return found->second.second;
         auto pow2 = [](int v) { int p = 8; while (p < v) p *= 2; return size_t(p); };
@@ -624,11 +628,30 @@ private:
             if (found->second.second) d_.drawingBytes -= cost(*found->second.second);
             d_.drawings.erase(found);
         }
+        // Les pages redessinent leurs graphiques en remplaçant les éléments : les anciens
+        // tracés rendent leur place.
+        if (d_.drawingBytes + pow2(w) * pow2(h) * 4 > kBudget) forgetDrawings();
         if (d_.drawingBytes + pow2(w) * pow2(h) * 4 > kBudget) return nullptr;
         std::shared_ptr<Image> img = svgRender(std::move(src), w, h);
         if (img) d_.drawingBytes += cost(*img);
         d_.drawings[&n] = {hash, img};
         return img;
+    }
+
+    static size_t textureBytes(const Image& img) {
+        size_t w = 8, h = 8;
+        while (w < size_t(img.w)) w *= 2;
+        while (h < size_t(img.h)) h *= 2;
+        return w * h * 4;
+    }
+
+    // Libère les dessins que la mise en forme en cours n'a pas (encore) repris.
+    void forgetDrawings() {
+        for (auto it = d_.drawings.begin(); it != d_.drawings.end();) {
+            if (drawn_.count(it->first)) { ++it; continue; }
+            if (it->second.second) d_.drawingBytes -= textureBytes(*it->second.second);
+            it = d_.drawings.erase(it);
+        }
     }
 
     void drawing(const Node& n, const Style& s, const Ctx& ctx) {
