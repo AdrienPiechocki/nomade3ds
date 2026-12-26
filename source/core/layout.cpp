@@ -142,8 +142,8 @@ private:
         }
         if (t == "img") { image(n, s, ctx); return; }
         if (t == "svg") { drawing(n, s, ctx); return; }
-        auto ctl = d_.controlIndex.find(&n);
-        if (ctl != d_.controlIndex.end()) { control(ctl->second, s, ctx); return; }
+        int ctl = controlOf(n);
+        if (ctl >= 0) { control(ctl, s, ctx); return; }
         if (t == "iframe") {
             std::string src = url::resolve(d_.url, n.get("src"));
             if (!n.get("src").empty() && url::isLoadable(src)) {
@@ -660,6 +660,15 @@ private:
         }
     }
 
+    // Numéro du champ de formulaire, ou -1. Avec JavaScript, un simple bouton se met
+    // en forme comme n'importe quel élément : son contenu s'affiche et reste cliquable.
+    int controlOf(const Node& n) const {
+        auto it = d_.controlIndex.find(&n);
+        if (it == d_.controlIndex.end()) return -1;
+        if (d_.script && n.tag == "button" && d_.controls[it->second].type == ControlType::Button) return -1;
+        return it->second;
+    }
+
     void control(int index, const Style& s, const Ctx& ctx) {
         const Control& c = d_.controls[index];
         // Sans JavaScript, un simple bouton ne fait rien : on ne l'affiche pas.
@@ -698,9 +707,9 @@ private:
             }
             const Style& cs = styleOf(*c, s);
             if (cs.display == Display::None) continue;
-            auto ctl = d_.controlIndex.find(c.get());
-            if (ctl != d_.controlIndex.end()) {
-                ControlType t = d_.controls[ctl->second].type;
+            int ctl = controlOf(*c);
+            if (ctl >= 0) {
+                ControlType t = d_.controls[ctl].type;
                 if (t == ControlType::Hidden || t == ControlType::Button) continue;
             }
             out.push_back({c.get(), &cs, {}});
@@ -713,7 +722,7 @@ private:
         float saveL = left_, saveR = right_;
         lastMargin_ = 0;
         const Node& n = *c.node;
-        bool plain = n.isText() || n.tag == "img" || n.tag == "svg" || n.tag == "br" || d_.controlIndex.count(&n);
+        bool plain = n.isText() || n.tag == "img" || n.tag == "svg" || n.tag == "br" || controlOf(n) >= 0;
         if (plain) {
             left_ = x;
             right_ = x + std::max(outer, 8.0f);
@@ -830,7 +839,7 @@ private:
             size_t from = d_.items.size();
             frame_ = Frame();
             flexItem(c, s, ctx, x, w);
-            bool box = c.style && !c.node->isText() && c.node->tag != "img" && c.node->tag != "svg" && !d_.controlIndex.count(c.node);
+            bool box = c.style && !c.node->isText() && c.node->tag != "img" && c.node->tag != "svg" && controlOf(*c.node) < 0;
             ranges.push_back({from, d_.items.size(), y_ - top, box ? frame_ : Frame()});
             bottom = std::max(bottom, y_);
             x += w + between;
@@ -932,9 +941,9 @@ private:
         auto found = intrinsic_.find(&n);
         if (found != intrinsic_.end()) return found->second;
         Widths w;
-        auto ctl = d_.controlIndex.find(&n);
-        if (ctl != d_.controlIndex.end()) {
-            w.max = std::min(controlWidth(d_.controls[ctl->second], s.size), 190.0f);
+        int ctl = controlOf(n);
+        if (ctl >= 0) {
+            w.max = std::min(controlWidth(d_.controls[ctl], s.size), 190.0f);
             w.min = std::min(w.max, 60.0f);
         } else if (n.tag == "svg") {
             SvgSize size = svgSize(n, s, opt_.width);

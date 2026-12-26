@@ -13,9 +13,9 @@
 
 namespace {
 // Limites pour l'ancienne 3DS : processeur lent et peu de mémoire.
-const size_t kMemory = 6 * 1024 * 1024;
+const size_t kMemory = 20 * 1024 * 1024;
 const size_t kStack = 128 * 1024;  // le fil principal du .cia en a 256 Ko
-const uint64_t kLoadMs = 10000, kEventMs = 1500, kTickMs = 400;
+const uint64_t kLoadMs = 30000, kEventMs = 1500, kTickMs = 400;
 const size_t kMaxNodes = 60000;
 const size_t kMaxFragment = 256 * 1024;
 const int kMaxDepth = 120;
@@ -355,8 +355,39 @@ struct Script::Impl {
     enum Op {
         kRoot, kTag, kText, kSetText, kParent, kChildren, kGet, kSet, kDel, kCreate, kCreateText, kClone,
         kInsert, kRemove, kHtml, kSetHtml, kInsertHtml, kQuery, kById, kValue, kSetValue, kChecked,
-        kSetChecked, kWrite, kNavigate, kMessage, kResolve, kUrl, kTitle, kSetTitle, kJoin, kFetch, kCount
+        kSetChecked, kWrite, kNavigate, kMessage, kResolve, kUrl, kTitle, kSetTitle, kJoin, kFetch, kCssVar, kCount
     };
+
+    // Valeur d'une variable CSS vue par l'élément (thème de la page), pour getComputedStyle.
+    std::string cssVar(const Node* n, const std::string& name, int depth) {
+        for (; n && depth < 8; n = n->parent) {
+            if (n->isText()) continue;
+            StyleSheet::Decls decls;
+            d.css.declarations(*n, decls);
+            for (auto it = decls.rbegin(); it != decls.rend(); ++it) {
+                if (it->first != name) continue;
+                std::string v = text::trim(it->second);
+                for (int i = 0; i < 8; i++) {  // var(--autre, secours)
+                    size_t at = v.find("var(");
+                    if (at == std::string::npos) break;
+                    size_t end = at + 4, comma = 0;
+                    for (int open = 0; end < v.size(); end++) {
+                        if (v[end] == '(') open++;
+                        else if (v[end] == ')' && open-- == 0) break;
+                        else if (v[end] == ',' && !open && !comma) comma = end;
+                    }
+                    if (end >= v.size()) break;
+                    std::string other = text::trim(v.substr(at + 4, (comma ? comma : end) - at - 4));
+                    std::string value = cssVar(n, other, depth + 1);
+                    if (value.empty() && comma) value = text::trim(v.substr(comma + 1, end - comma - 1));
+                    v = v.substr(0, at) + value + v.substr(end + 1);
+                    if (v.size() > 600) return "";
+                }
+                return v;
+            }
+        }
+        return "";
+    }
 
     static JSValue native(JSContext* c, JSValueConst, int argc, JSValueConst* argv, int op) {
         Impl& s = *static_cast<Impl*>(JS_GetContextOpaque(c));
@@ -410,6 +441,11 @@ struct Script::Impl {
         case kResolve: return string(url::resolve(s.d.url, str(0)));
         case kUrl: return string(s.d.url);
         case kJoin: return string(url::resolve(str(0), str(1)));
+        case kCssVar: {
+            int32_t id = 0;
+            if (argc < 2 || JS_ToInt32(c, &id, argv[0]) < 0) return string("");
+            return string(s.cssVar(id >= 0 && id < int(s.nodes.size()) ? s.nodes[id] : nullptr, str(1), 0));
+        }
         case kFetch: {
             Fetched f;
             uint64_t before = nowMs();
@@ -571,7 +607,7 @@ Script::Script(Document& d) : p_(new Impl(d)) {
     static const char* names[Impl::kCount] = {
         "root", "tag", "text", "setText", "parent", "children", "get", "set", "del", "create", "createText",
         "clone", "insert", "remove", "html", "setHtml", "insertHtml", "query", "byId", "value", "setValue",
-        "checked", "setChecked", "write", "navigate", "message", "resolve", "url", "title", "setTitle", "join", "fetch"};
+        "checked", "setChecked", "write", "navigate", "message", "resolve", "url", "title", "setTitle", "join", "fetch", "cssVar"};
     JSValue global = JS_GetGlobalObject(s.ctx);
     JSValue dom = JS_NewObject(s.ctx);
     for (int i = 0; i < Impl::kCount; i++)

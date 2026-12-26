@@ -8,6 +8,26 @@
 bool parseColor(const std::string& v, Color& out);
 
 namespace {
+
+bool hasSelect(const Node& n, int depth = 0) {
+    if (n.tag == "select") return true;
+    if (depth < 2)
+        for (const auto& c : n.children)
+            if (hasSelect(*c, depth + 1)) return true;
+    return false;
+}
+
+// Boîte qui enveloppe une roulette (role="listbox"), à côté d'un <select>.
+bool isPicker(const Node& n) {
+    if (n.isText() || !n.parent) return false;
+    bool list = false;
+    for (const auto& c : n.children)
+        if (const std::string* role = c->attr("role")) list = list || *role == "listbox";
+    if (!list) return false;
+    for (const auto& k : n.parent->children)
+        if (k.get() != &n && hasSelect(*k)) return true;
+    return false;
+}
 const size_t kMaxRules = 12000;
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -857,6 +877,15 @@ Style StyleSheet::compute(const Node& node, const Style& parent, float base, boo
     if (node.attr("hidden") || node.attr("popover")) s.display = Display::None;
     // Un élément flottant ou centré se comporte comme un bloc.
     if (s.floating && s.display == Display::Inline) s.display = Display::Block;
+    // Liste déroulante maison (roulette) doublée d'un <select> caché : on ne sait pas la
+    // faire défiler sur place, on montre le menu d'origine à sa place.
+    if (isPicker(node)) s.display = Display::None;
+    if (node.tag == "select" || node.tag == "label") {
+        const Node* label = node.tag == "select" && node.parent && node.parent->tag == "label" ? node.parent : &node;
+        if (label->parent && hasSelect(*label))
+            for (const auto& k : label->parent->children)
+                if (isPicker(*k)) s.display = Display::InlineBlock;
+    }
     return s;
 }
 

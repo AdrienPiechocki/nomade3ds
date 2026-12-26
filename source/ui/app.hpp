@@ -1,4 +1,5 @@
 #pragma once
+#include "layout_const.hpp"
 #include "../core/loader.hpp"
 #include "platform.hpp"
 #include "storage.hpp"
@@ -57,8 +58,11 @@ private:
     LayoutOptions layoutOptions() const;
     std::string homeHtml() const;
 
-    float viewW() const { return 400 / tab().zoom; }
-    float viewH() const { return 240 / tab().zoom; }
+    float viewW() const { return ui::kPageW / tab().zoom; }
+    // Hauteur de page visible sur les deux écrans.
+    float viewH() const { return (ui::kTopH + ui::kBottomH) / tab().zoom; }
+    // La page peut descendre d'un écran : son début se touche alors sur l'écran du bas.
+    float minY() const { return -ui::kTopH / tab().zoom; }
     void clampView();
     void setZoom(float z);
     void scrollTo(const std::string& anchor);

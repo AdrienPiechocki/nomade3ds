@@ -27,6 +27,10 @@ Réglages, favoris et cookies sont dans `/3ds/nomade3ds/`.
 
 Le texte copié se colle avec le bouton « Coller » du clavier.
 
+Les deux écrans se suivent : la page commence en haut et continue sur l'écran tactile, à la
+même échelle. Pour toucher le début de la page, remontez au-delà du haut : elle descend alors
+jusque sur l'écran du bas.
+
 ## Boutons
 
 | Bouton            | Action                                       |

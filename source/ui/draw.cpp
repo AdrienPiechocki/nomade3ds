@@ -181,10 +181,10 @@ void App::draw(Canvas& c) {
 
     // Écran du haut : la page seule.
     c.begin(kTop, page);
-    drawPage(c, t.x, t.y, t.zoom, 0, 0, 240, true);
+    drawPage(c, t.x, t.y, t.zoom, kTopX, 0, kTopH, true);
     if (d && d->height > viewH()) {
         float h = std::max(12.0f, 240 * viewH() / d->height);
-        float y = (240 - h) * t.y / (d->height - viewH());
+        float y = (240 - h) * std::max(0.0f, t.y) / (d->height - viewH());
         c.rect(397, y, 3, h, 0x80808090);
     }
 
@@ -193,7 +193,7 @@ void App::draw(Canvas& c) {
 
     char buf[64];
     if (mode_ == Mode::Zoom) {
-        float ox = 200 - 160 / kOverview;
+        float ox = kPageW / 2 - 160 / kOverview;
         float top = overviewY_;
         if (!touching_) {
             float maxTop = d ? std::max(0.0f, d->height - (kZoomBarY - kBarH) / kOverview) : 0;
@@ -222,8 +222,7 @@ void App::draw(Canvas& c) {
         c.rect(254, kZoomBarY + 3, 62, 26, th.field);
         c.text("100 %", 285 - pf_.width("100 %", 12, false, false) / 2, kZoomBarY + 9, 12, th.barText, false, false);
     } else {
-        float k = kMirror * t.zoom;
-        drawPage(c, t.x, t.y, k, 0, kBarH, 192, true);
+        drawPage(c, t.x, t.y + kTopH / t.zoom, t.zoom, 0, kBarH, kBottomH, true);
         c.rect(0, kStatusY, 320, 240 - kStatusY, th.bar);
         std::string status = mode_ == Mode::Scroll ? tr("Glisser : défiler · Toucher : ouvrir", "Drag: scroll · Tap: open")
                                                    : tr("Glisser sur le texte pour le sélectionner", "Drag over text to select it");

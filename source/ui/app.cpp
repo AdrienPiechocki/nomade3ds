@@ -24,6 +24,7 @@ App::~App() {
 
 LayoutOptions App::layoutOptions() const {
     LayoutOptions o;
+    o.width = kPageW;
     static const float sizes[3] = {12, 14, 17};
     o.baseSize = sizes[store_.settings.textSize];
     o.authorStyles = store_.settings.styles;
@@ -298,7 +299,7 @@ void App::clampView() {
     float w = viewW(), h = viewH();
     if (t.doc->contentWidth <= w) t.x = -(w - t.doc->contentWidth) / 2;
     else t.x = std::max(0.0f, std::min(t.x, t.doc->contentWidth - w));
-    t.y = std::max(0.0f, std::min(t.y, std::max(0.0f, t.doc->height - h)));
+    t.y = std::max(minY(), std::min(t.y, std::max(0.0f, t.doc->height - h)));
 }
 
 void App::setZoom(float z) {
@@ -595,7 +596,7 @@ void App::updatePage(const Input& in) {
             else if (x >= 250) setZoom(1);
         }
         if (!onButtons) {
-            float ox = 200 - 160 / kOverview;
+            float ox = kPageW / 2 - 160 / kOverview;
             if (pressed) {
                 float maxTop = t.doc ? std::max(0.0f, t.doc->height - (kZoomBarY - kBarH) / kOverview) : 0;
                 overviewY_ = std::max(0.0f, std::min(t.y + viewH() / 2 - (kZoomBarY - kBarH) / kOverview / 2, maxTop));
@@ -611,8 +612,8 @@ void App::updatePage(const Input& in) {
             }
         }
     } else {
-        float k = kMirror * t.zoom;
-        float px = x / k + t.x, py = (y - kBarH) / k + t.y;
+        float k = t.zoom, below = kTopH / t.zoom;  // l'écran du bas montre la suite
+        float px = x / k + t.x, py = (y - kBarH) / k + t.y + below;
         bool onActions = selA_ >= 0 && startY_ >= kActionsY;
         if (mode_ == Mode::Scroll) {
             if (in.touching && !pressed && dragging_) {
@@ -644,7 +645,7 @@ void App::updatePage(const Input& in) {
                 if (y > kStatusY - 14) t.y += 4 / t.zoom;
                 if (y < kBarH + 14) t.y -= 4 / t.zoom;
                 clampView();
-                py = (y - kBarH) / k + t.y;
+                py = (y - kBarH) / k + t.y + below;
             }
             int i = textItemAt(px, py);
             if (pressed) selA_ = selB_ = i;

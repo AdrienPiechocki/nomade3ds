@@ -12,14 +12,14 @@ namespace {
 const size_t kMaxHtml = 1024 * 1024;
 const size_t kMaxCss = 1536 * 1024;       // par feuille
 const size_t kMaxCssTotal = 2048 * 1024;  // toutes les feuilles d'une page
-const int kMaxSheets = 4;
+const int kMaxSheets = 10;
 const size_t kMaxImageBytes = 768 * 1024;
 const size_t kImageBudget = 3 * 1024 * 1024;  // pixels décodés, par page
-const size_t kMaxScript = 192 * 1024;          // par fichier
-const size_t kMaxScriptTotal = 384 * 1024;
+const size_t kMaxScript = 384 * 1024;          // par fichier
+const size_t kMaxScriptTotal = 768 * 1024;
 const size_t kMaxScripts = 40;
 const int kMaxFetches = 10;                    // fetch() d'une page
-const size_t kMaxFetch = 256 * 1024;
+const size_t kMaxFetch = 1600 * 1024;
 
 std::string originOf(const std::string& u) {
     size_t a = u.find("://");

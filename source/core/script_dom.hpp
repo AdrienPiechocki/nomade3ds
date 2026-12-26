@@ -171,8 +171,25 @@ class Element extends parent(NodeBase) {
       set(_, k, v) { e.setAttribute('data-' + camel(String(k)), v); return true; }
     });
   }
-  get value() { return N.value(this.__id); }
-  set value(v) { N.setValue(this.__id, v === null ? '' : String(v)); }
+  get value() {
+    if (this.localName === 'option') { const v = this.getAttribute('value'); return v === null ? this.textContent.trim() : v; }
+    return N.value(this.__id);
+  }
+  set value(v) { if (this.localName === 'option') this.setAttribute('value', v); else N.setValue(this.__id, v === null ? '' : String(v)); }
+  get options() { return this.querySelectorAll('option'); }
+  get selectedIndex() {
+    const o = this.options, v = N.value(this.__id);
+    let i = o.findIndex(x => x.value === v);
+    if (i < 0) i = o.findIndex(x => x.hasAttribute('selected'));
+    return i < 0 && o.length ? 0 : i;
+  }
+  set selectedIndex(i) { const o = this.options[i]; if (o) N.setValue(this.__id, o.value); }
+  get selectedOptions() { const o = this.options[this.selectedIndex]; return o ? [o] : []; }
+  get selected() { return this.hasAttribute('selected'); }
+  set selected(v) { this.toggleAttribute('selected', !!v); if (v) { const s = this.closest('select'); if (s) N.setValue(s.__id, this.value); } }
+  add(option, before) { this.insertBefore(option, before || null); }
+  get text() { return this.textContent; }
+  set text(v) { this.textContent = v; }
   get checked() { return N.checked(this.__id); }
   set checked(v) { N.setChecked(this.__id, !!v); }
   get hidden() { return this.hasAttribute('hidden'); }
@@ -205,6 +222,16 @@ class Element extends parent(NodeBase) {
   get tabIndex() { return Number(this.getAttribute('tabindex') || 0); }
   set tabIndex(v) { this.setAttribute('tabindex', v); }
   animate() { return { cancel() {}, finished: Promise.resolve() }; }
+  // Le « canvas » n'est pas dessiné : un contexte qui accepte tout évite d'arrêter le script.
+  getContext() {
+    const gradient = { addColorStop() {} };
+    return new Proxy({ canvas: this }, { get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return s => ({ width: String(s).length * 6 });
+      if (k === 'getImageData' || k === 'createImageData') return () => ({ data: [] });
+      return () => gradient;
+    } });
+  }
   getAnimations() { return []; }
   click() { dispatch(this, 'click'); }
 }
@@ -396,7 +423,21 @@ Date.prototype.toLocaleTimeString = function () { return two(this.getHours()) + 
 Date.prototype.toLocaleString = function (l, o) { return this.toLocaleDateString(l, o) + ' ' + this.toLocaleTimeString(); };
 const Intl = {
   NumberFormat: function (l, o) { return { format: v => number(Number(v), l, o) }; },
-  DateTimeFormat: function (l, o) { return { format: v => date(v, l, o) }; }
+  DateTimeFormat: function (l, o) { return {
+    format: v => date(v, l, o),
+    // Fuseaux inconnus : on suppose l'heure française (UTC+1, +2 en été).
+    formatToParts: v => {
+      let t = v === undefined ? Date.now() : +v;
+      const utc = o && o.timeZone === 'UTC', y = new Date(t).getUTCFullYear();
+      const change = month => { const d = new Date(Date.UTC(y, month, 31, 1)); return d.getTime() - d.getUTCDay() * 864e5; };
+      if (!utc) t += t >= change(2) && t < change(9) ? 72e5 : 36e5;
+      const d = new Date(t), two = n => String(n).padStart(2, '0');
+      return [['year', String(d.getUTCFullYear())], ['month', two(d.getUTCMonth() + 1)], ['day', two(d.getUTCDate())],
+        ['hour', two(d.getUTCHours())], ['minute', two(d.getUTCMinutes())], ['second', two(d.getUTCSeconds())]]
+        .map(([type, value]) => ({ type, value }));
+    },
+    resolvedOptions: () => ({ timeZone: (o && o.timeZone) || 'Europe/Paris', locale: String(l || 'fr-FR') })
+  }; }
 };
 const nothing = () => {};
 class URLSearchParams {
@@ -453,7 +494,8 @@ Object.assign(g, {
   confirm: m => { N.message(String(m)); return false; },
   prompt: () => null,
   scrollTo: nothing, scrollBy: nothing, scroll: nothing, open: u => { if (u) N.navigate(String(u)); return null; }, close: nothing,
-  getComputedStyle: e => ({ getPropertyValue: n => e.style.getPropertyValue(n), display: e.style.display, visibility: e.style.visibility }),
+  getComputedStyle: e => ({ getPropertyValue: n => e.style.getPropertyValue(n) || (String(n).startsWith('--') ? N.cssVar(e.__id, String(n)) : ''),
+    display: e.style.display, visibility: e.style.visibility }),
   // Sans animations, les pages montrent directement leur état final.
   matchMedia: q => ({ matches: /prefers-reduced-motion:\s*reduce/.test(q), addListener: nothing, removeListener: nothing, addEventListener: nothing, removeEventListener: nothing }),
   addEventListener: (t, f) => Target.prototype.addEventListener.call(win, t, f),
