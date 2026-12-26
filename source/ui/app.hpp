@@ -78,6 +78,8 @@ private:
     void urlKeyboard();
     void cycleMode();
     void tap(float px, float py);
+    const Node* dragTargetAt(float px, float py) const;
+    void dragPage(const char* type, float px, float py);
     void activateControl(int index);
     void submit(int form, int button);
     int textItemAt(float px, float py) const;
@@ -109,6 +111,11 @@ private:
     // Geste au stylet
     bool touching_ = false, dragging_ = false;
     float startX_ = 0, startY_ = 0, lastX_ = 0, lastY_ = 0;
+    // Glissement transmis à la page (curseur d'un graphique) au lieu de la faire défiler.
+    const Node* dragNode_ = nullptr;
+    std::shared_ptr<Document> dragDoc_;
+    std::chrono::steady_clock::time_point dragNext_;
+    float tapX_ = 0, tapY_ = 0;  // point touché, dans la page
     float velX_ = 0, velY_ = 0;
     float overviewY_ = 0;  // figé pendant un glisser en mode zoom
 

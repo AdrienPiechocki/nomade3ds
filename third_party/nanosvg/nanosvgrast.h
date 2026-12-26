@@ -80,7 +80,7 @@ void nsvgDeleteRasterizer(NSVGrasterizer*);
 #include <stdlib.h>
 #include <string.h>
 
-#define NSVG__SUBSAMPLES	5
+#define NSVG__SUBSAMPLES	3  // Nomade3DS : lissage allégé, les courbes se redessinent plus vite
 #define NSVG__FIXSHIFT		10
 #define NSVG__FIX			(1 << NSVG__FIXSHIFT)
 #define NSVG__FIXMASK		(NSVG__FIX-1)

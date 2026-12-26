@@ -482,7 +482,9 @@ struct Script::Impl {
             if (argc < 1 || JS_ToInt32(c, &id, argv[0]) < 0 || id < 0 || id >= int(s.nodes.size())) return string("");
             auto box = s.d.boxes.find(s.nodes[id]);
             if (box == s.d.boxes.end()) return string("");
-            return string(std::to_string(box->second.first) + "," + std::to_string(box->second.second - box->second.first));
+            const Document::Box& b = box->second;
+            return string(std::to_string(b.top) + "," + std::to_string(b.bottom - b.top) + "," +
+                          std::to_string(b.left) + "," + std::to_string(b.right - b.left));
         }
         case kFetch: {
             Fetched f;
@@ -708,12 +710,29 @@ int Script::clickable(const Node* n) {
     return s.call("__clickable", 1, args, 0);
 }
 
-bool Script::tap(const Node* n) {
+bool Script::draggable(const Node* n) {
+    Impl& s = *p_;
+    if (!s.ctx || !n) return false;
+    s.start(kTickMs);
+    JSValue args[1] = {JS_NewInt32(s.ctx, s.id(const_cast<Node*>(n)))};
+    return s.call("__draggable", 1, args, 0) != 0;
+}
+
+void Script::pointer(const Node* n, const char* type, float x, float y) {
+    Impl& s = *p_;
+    if (!s.ctx || !n) return;
+    s.start(kEventMs);
+    JSValue args[4] = {JS_NewInt32(s.ctx, s.id(const_cast<Node*>(n))), JS_NewString(s.ctx, type),
+                       JS_NewFloat64(s.ctx, x), JS_NewFloat64(s.ctx, y)};
+    s.call("__pointer", 4, args, 0);
+}
+
+bool Script::tap(const Node* n, float x, float y) {
     Impl& s = *p_;
     if (!s.ctx || !n) return true;
     s.start(kEventMs);
-    JSValue args[1] = {JS_NewInt32(s.ctx, s.id(const_cast<Node*>(n)))};
-    return s.call("__tap", 1, args, 1) != 0;
+    JSValue args[3] = {JS_NewInt32(s.ctx, s.id(const_cast<Node*>(n))), JS_NewFloat64(s.ctx, x), JS_NewFloat64(s.ctx, y)};
+    return s.call("__tap", 3, args, 1) != 0;
 }
 
 void Script::eval(const std::string& code) {

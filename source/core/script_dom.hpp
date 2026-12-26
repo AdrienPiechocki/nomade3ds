@@ -216,11 +216,14 @@ class Element extends parent(NodeBase) {
   getBoundingClientRect() {
     // Seule la position verticale est connue.
     const box = N.rect(this.__id);
-    let top = 0, height = 0;
-    if (box) { const [t, h] = box.split(',').map(Number); top = t - N.scroll(); height = h; }
-    return { x: 0, y: top, top, left: 0, right: 0, bottom: top + height, width: 0, height };
+    let top = 0, height = 0, left = 0, width = 0;
+    if (box) { const [t, h, l, w] = box.split(',').map(Number); top = t - N.scroll(); height = h; left = l; width = w; }
+    return { x: left, y: top, top, left, right: left + width, bottom: top + height, width, height };
   }
   focus() {} blur() {}
+  setPointerCapture() { g.__captured = this; }
+  releasePointerCapture() { g.__captured = null; }
+  hasPointerCapture() { return g.__captured === this; }
   scrollIntoView() { const box = N.rect(this.__id); if (box) N.scrollTo(Number(box.split(',')[0])); }
   getComputedTextLength() { return this.textContent.length * 6; }
   getBBox() { return { x: 0, y: 0, width: this.getComputedTextLength(), height: 12 }; }
@@ -365,13 +368,32 @@ g.__clickable = id => {
   return weak || has('window') || document.onclick || g.onclick ? 1 : 0;
 };
 // Un toucher : les événements qu'enverrait un doigt, dans l'ordre.
-g.__tap = id => {
+const pointerEvent = (type, x, y) => ({ type, bubbles: true, button: 0, buttons: type === 'pointerup' || type === 'mouseup' || type === 'click' ? 0 : 1,
+  detail: 1, pointerId: 1, pointerType: 'touch', isPrimary: true, isTrusted: true,
+  clientX: x, clientY: y, pageX: x, pageY: y + N.scroll() });
+g.__draggable = id => {
+  const has = (key, type) => { const m = listeners.get(key); return !!(m && m[type] && m[type].length); };
+  for (let n = wrap(id); n; n = n.parentNode) {
+    if (n.nodeType !== 1 || n.localName === 'body' || n.localName === 'html') continue;
+    if (has(n.__id, 'pointerdown') && has(n.__id, 'pointermove')) return 1;
+  }
+  return 0;
+};
+let dragTarget = null;
+g.__pointer = (id, type, x, y) => {
+  if (type === 'pointerdown') { g.__captured = null; dragTarget = wrap(id); }
+  // La page a pu redessiner ce qu'on tenait : l'élément qui a « capturé » le doigt prime.
+  const target = g.__captured || dragTarget;
+  if (target) dispatch(target, pointerEvent(type, x, y));
+  if (type === 'pointerup') { g.__captured = null; dragTarget = null; }
+  return 0;
+};
+g.__tap = (id, x, y) => {
+  g.__captured = null;
   const target = wrap(id);
   let allowed = true;
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-    const ev = { type, bubbles: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, detail: 1, pointerId: 1,
-      pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 0, clientY: 0, pageX: 0, pageY: 0 };
-    const ok = dispatch(target, ev);
+    const ok = dispatch(g.__captured && type !== 'click' ? g.__captured : target, pointerEvent(type, x, y));
     if (type === 'click') allowed = ok;
   }
   return allowed ? 1 : 0;

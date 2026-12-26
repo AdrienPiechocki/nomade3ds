@@ -231,7 +231,13 @@ void App::applyScript(Tab& t) {
     if (dirty) {
         auto start = std::chrono::steady_clock::now();
         d->refresh();
+        auto middle = std::chrono::steady_clock::now();
         relayout(t);
+        auto ms = [](std::chrono::steady_clock::duration v) {
+            return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(v).count());
+        };
+        logLine("rendu : analyse " + ms(middle - start) + " ms, mise en forme " +
+                ms(std::chrono::steady_clock::now() - middle) + " ms");
         // Une page qui change sans cesse ne doit pas occuper la console en permanence.
         auto end = std::chrono::steady_clock::now();
         layoutPause_ = end + (end - start) * 8;
@@ -251,9 +257,10 @@ void App::applyScript(Tab& t) {
 bool App::pageEvent(const Node* n, const char* type) {
     std::shared_ptr<Document> d = tab().doc;
     if (!d || !d->script || !n) return true;
-    d->script->setScroll(std::max(0.0f, tab().y + kTopH / tab().zoom));
+    float scroll = std::max(0.0f, tab().y + kTopH / tab().zoom);
+    d->script->setScroll(scroll);
     auto start = std::chrono::steady_clock::now();
-    bool allowed = std::string(type) == "tap" ? d->script->tap(n) : d->script->event(n, type);
+    bool allowed = std::string(type) == "tap" ? d->script->tap(n, tapX_, tapY_ - scroll) : d->script->event(n, type);
     applyScript(tab());
     int ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     logLine(std::string("action ") + type + " : " + std::to_string(ms) + " ms");
@@ -502,9 +509,43 @@ void App::activateControl(int index) {
 }
 
 // Active le lien ou le champ le plus proche du point touché.
+const Node* App::dragTargetAt(float px, float py) const {
+    Document* d = tab().doc.get();
+    if (!d || !d->script) return nullptr;
+    const Node* found = nullptr;
+    float best = 1e9f, area = 0;
+    for (const Item& it : d->items) {
+        float dx = std::max({it.x - px, 0.0f, px - (it.x + it.w)});
+        float dy = std::max({it.y - py, 0.0f, py - (it.y + it.h)});
+        float dist = std::sqrt(dx * dx + dy * dy), a = it.w * it.h;
+        if (dist >= 7 / tab().zoom || dist > best || (dist == best && a > area) || !it.node) continue;
+        const Node* n = it.drawing && dist == 0 ? d->pick(it, px, py) : it.node;
+        if (!d->script->draggable(n)) continue;
+        found = n;
+        best = dist;
+        area = a;
+    }
+    return found;
+}
+
+void App::dragPage(const char* type, float px, float py) {
+    std::shared_ptr<Document> d = tab().doc;
+    if (!d || d != dragDoc_ || !d->script) return;
+    float scroll = std::max(0.0f, tab().y + kTopH / tab().zoom);
+    d->script->setScroll(scroll);
+    auto start = std::chrono::steady_clock::now();
+    d->script->pointer(dragNode_, type, px, py - scroll);
+    applyScript(tab());
+    // Sur console, chaque mouvement peut coûter cher : on attend autant qu'il a duré.
+    auto end = std::chrono::steady_clock::now();
+    dragNext_ = end + (end - start);
+}
+
 void App::tap(float px, float py) {
     Document* d = doc();
     if (!d) return;
+    tapX_ = px;
+    tapY_ = py;
     // Le plus précis l'emporte : d'abord ce qui réagit vraiment (lien, champ, bouton),
     // puis le plus proche, puis le plus petit (le bouton plutôt que le fond de sa carte).
     float reach = 7 / tab().zoom, best = reach, area = 0;
@@ -610,6 +651,8 @@ void App::updatePage(const Input& in) {
         startY_ = lastY_ = in.ty;
         touching_ = true;
         dragging_ = false;
+        dragNode_ = nullptr;
+        dragDoc_.reset();
         velX_ = velY_ = 0;
         if (in.ty < kBarH) { touching_ = false; startY_ = -1; toolbarTap(in.tx); touching_ = true; return; }
     }
@@ -628,6 +671,7 @@ void App::updatePage(const Input& in) {
         clampView();
         return;
     }
+    bool wasDragging = dragging_;
     if (std::fabs(lastX_ - startX_) > 6 || std::fabs(lastY_ - startY_) > 6) dragging_ = true;
 
     float x = in.touching ? in.tx : lastX_, y = in.touching ? in.ty : lastY_;
@@ -661,6 +705,33 @@ void App::updatePage(const Input& in) {
         float px = x / k + t.x, py = (y - kBarH) / k + t.y + below;
         bool onActions = selA_ >= 0 && startY_ >= kActionsY;
         if (mode_ == Mode::Scroll) {
+            // Un glissement vers le côté sur un curseur appartient à la page ;
+            // vers le haut ou le bas, il la fait toujours défiler.
+            if (in.touching && dragging_ && !wasDragging && std::fabs(x - startX_) > std::fabs(y - startY_)) {
+                float sx = startX_ / k + t.x, sy = (startY_ - kBarH) / k + t.y + below;
+                if (const Node* n = dragTargetAt(sx, sy)) {
+                    dragNode_ = n;
+                    dragDoc_ = t.doc;
+                    logLine("glissement pris par la page");
+                    dragPage("pointerdown", sx, sy);
+                }
+            }
+            if (dragNode_) {
+                if (released) {
+                    dragPage("pointermove", px, py);
+                    dragPage("pointerup", px, py);
+                    dragNode_ = nullptr;
+                    dragDoc_.reset();
+                    touching_ = false;
+                    velX_ = velY_ = 0;
+                } else if (std::chrono::steady_clock::now() >= dragNext_ && (x != lastX_ || y != lastY_)) {
+                    dragPage("pointermove", px, py);
+                    lastX_ = x;
+                    lastY_ = y;
+                }
+                clampView();
+                return;
+            }
             if (in.touching && !pressed && dragging_) {
                 t.x -= (x - lastX_) / k;
                 t.y -= (y - lastY_) / k;

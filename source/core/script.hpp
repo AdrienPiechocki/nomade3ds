@@ -27,7 +27,10 @@ public:
     // 0 : ne réagit pas ; 1 : écouteur global seulement ; 2 : bouton ou écouteur proche.
     int clickable(const Node* n);
     // Toucher : appui puis clic. Faux : la page annule l'action par défaut.
-    bool tap(const Node* n);
+    bool tap(const Node* n, float x = 0, float y = 0);  // x, y : dans la fenêtre
+    // Vrai si la page suit un doigt qui glisse depuis cet élément (curseur, sélecteur).
+    bool draggable(const Node* n);
+    void pointer(const Node* n, const char* type, float x, float y);  // pointerdown, move, up
     void eval(const std::string& code);  // liens « javascript: »
     void tick();                         // minuteries arrivées à échéance
 

@@ -48712,6 +48712,9 @@ static uint32_t map_hash_key(JSContext *ctx, JSValueConst key)
     hash_float64:
         u.d = d;
         h = (u.u32[0] ^ u.u32[1]) * 3163;
+        /* Nomade3DS : les petits entiers ont leurs bits de poids faible nuls en
+           flottant, et tombaient tous dans la même case de la table. */
+        h ^= h >> 16;
         return h ^= JS_TAG_FLOAT64;
     default:
         h = 0;

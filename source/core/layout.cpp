@@ -108,11 +108,20 @@ private:
         const Node* node;
         const Node* before;
         float top;
+        size_t first;
         float minHeight = 0;  // élément en ligne : sa ligne n'est pas encore posée
-        Current(Layouter& layouter, const Node& n) : l(layouter), node(&n), before(layouter.cur_), top(layouter.y_) { l.cur_ = node; }
+        Current(Layouter& layouter, const Node& n) : l(layouter), node(&n), before(layouter.cur_), top(layouter.y_), first(layouter.d_.items.size()) { l.cur_ = node; }
         ~Current() {
             l.cur_ = before;
-            if (l.d_.script) l.d_.boxes[node] = {top, std::max(top + minHeight, l.y_)};
+            if (!l.d_.script) return;
+            // Largeur : celle de ce qui a été dessiné pour l'élément.
+            float x0 = 1e9f, x1 = -1e9f;
+            for (size_t i = first; i < l.d_.items.size(); i++) {
+                x0 = std::min(x0, l.d_.items[i].x);
+                x1 = std::max(x1, l.d_.items[i].x + l.d_.items[i].w);
+            }
+            if (x1 < x0) { x0 = l.left_; x1 = l.right_; }
+            l.d_.boxes[node] = {top, std::max(top + minHeight, l.y_), x0, x1};
         }
     };
     bool full() const { return d_.items.size() >= kMaxItems; }

@@ -65,7 +65,8 @@ struct Document {
     std::vector<Item> items;
     std::map<std::string, float> anchors;
     // Haut et bas de chaque élément mis en forme, pour les scripts.
-    std::unordered_map<const Node*, std::pair<float, float>> boxes;
+    struct Box { float top = 0, bottom = 0, left = 0, right = 0; };
+    std::unordered_map<const Node*, Box> boxes;
     float height = 0, contentWidth = 400;
     Color background = 0;
 
