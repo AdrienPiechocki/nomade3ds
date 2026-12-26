@@ -322,13 +322,30 @@ function dispatch(target, event) {
 const report = e => g.console.error(e);
 
 g.__dispatch = (id, type) => dispatch(wrap(id), type) ? 1 : 0;
+// 0 : rien ; 1 : seulement un écouteur global (délégation) ; 2 : l'élément ou un parent réagit.
+const pressEvents = ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup'];
 g.__clickable = id => {
-  const has = key => { const m = listeners.get(key); return m && m.click && m.click.length; };
+  const has = key => { const m = listeners.get(key); return !!m && pressEvents.some(t => m[t] && m[t].length); };
+  let weak = false;
   for (let n = wrap(id); n; n = n.parentNode) {
-    if (has(n.__id)) return 1;
-    if (n.nodeType === 1 && (n.onclick || n.getAttribute('onclick') !== null)) return 1;
+    const name = n.localName;
+    if (n.nodeType !== 1 || name === 'body' || name === 'html') { if (has(n.__id)) weak = true; continue; }
+    if (name === 'button' || name === 'summary' || name === 'label' || /^(button|tab|radio|option|switch|link)$/.test(n.getAttribute('role') || '') ||
+        has(n.__id) || n.onclick || n.getAttribute('onclick') !== null) return 2;
   }
-  return has('window') || document.onclick || g.onclick ? 1 : 0;
+  return weak || has('window') || document.onclick || g.onclick ? 1 : 0;
+};
+// Un toucher : les événements qu'enverrait un doigt, dans l'ordre.
+g.__tap = id => {
+  const target = wrap(id);
+  let allowed = true;
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    const ev = { type, bubbles: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, detail: 1, pointerId: 1,
+      pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 0, clientY: 0, pageX: 0, pageY: 0 };
+    const ok = dispatch(target, ev);
+    if (type === 'click') allowed = ok;
+  }
+  return allowed ? 1 : 0;
 };
 
 // --- Minuteries ---

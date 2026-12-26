@@ -113,6 +113,7 @@ struct Drawer {
     std::string defs;
     std::vector<std::string> gradients;
     int depth = 0;
+    std::vector<const Node*>* picked = nullptr;  // formes numérotées, pour le toucher
 
     float length(const Node& n, const char* name, float base, float fallback = 0) const {
         std::string v = n.get(name);
@@ -124,7 +125,9 @@ struct Drawer {
 
     // Couleur ou dégradé ; faux : valeur non comprise, on garde celle héritée.
     bool paint(const std::string& v, const Paint& p, std::string& result, float& opacity) {
-        if (v == "none" || v == "transparent") { result = "none"; return true; }
+        if (v == "none") { result = "none"; return true; }
+        // Invisible mais touchable : sert de zone tactile dans les graphiques.
+        if (v == "transparent") { result = "#000000"; opacity = 0; return true; }
         if (text::lower(v) == "currentcolor") { result = hexColor(p.color); opacity *= (p.color & 255) / 255.0f; return true; }
         if (text::startsWith(v, "url(")) {
             const Node* target = findId(root, urlId(v));
@@ -326,8 +329,12 @@ struct Drawer {
             if (!p.join.empty()) s += " stroke-linejoin=\"" + text::escapeHtml(p.join) + '"';
         }
         if (!p.rule.empty()) s += " fill-rule=\"" + text::escapeHtml(p.rule) + '"';
+        if (picked) s += " id=\"" + std::to_string(picked->size()) + '"';
         s += "/>";
-        if (out.shapes.size() + s.size() <= kMaxSource) out.shapes += s;
+        if (out.shapes.size() + s.size() <= kMaxSource) {
+            out.shapes += s;
+            if (picked) picked->push_back(&n);
+        }
     }
 
     static std::string collapse(const std::string& s) {
@@ -440,9 +447,9 @@ SvgSize svgSize(const Node& svg, const Style& s, float avail) {
     return {std::floor(w), std::floor(std::min(h, 600.0f))};
 }
 
-SvgSource svgSource(const Node& svg, const Node& root, const StyleSheet& css, const Style& s, float w, float h,
-                    bool authorStyles) {
-    Drawer d{root, css, authorStyles, 0, 0, {}, {}, {}, 0};
+static SvgSource source(const Node& svg, const Node& root, const StyleSheet& css, const Style& s, float w, float h,
+                        bool authorStyles, std::vector<const Node*>* picked) {
+    Drawer d{root, css, authorStyles, 0, 0, {}, {}, {}, 0, picked};
     ViewBox box = viewBox(svg);
     if (box.w <= 0) box = {0, 0, w, h};
     d.vw = box.w;
@@ -466,6 +473,57 @@ SvgSource svgSource(const Node& svg, const Node& root, const StyleSheet& css, co
     snprintf(head, sizeof head, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">", int(w), int(h));
     d.out.shapes = head + (d.defs.empty() ? "" : "<defs>" + d.defs + "</defs>") + d.out.shapes + "</svg>";
     return std::move(d.out);
+}
+
+SvgSource svgSource(const Node& svg, const Node& root, const StyleSheet& css, const Style& s, float w, float h,
+                    bool authorStyles) {
+    return source(svg, root, css, s, w, h, authorStyles, nullptr);
+}
+
+// Nombre de tours d'un contour autour du point (courbes découpées en segments).
+static int winding(const NSVGpath& path, float x, float y) {
+    int turns = 0;
+    auto edge = [&](float ax, float ay, float bx, float by) {
+        if ((ay <= y) != (by <= y) && ax + (y - ay) / (by - ay) * (bx - ax) > x) turns += by > ay ? 1 : -1;
+    };
+    for (int i = 0; i + 3 < path.npts; i += 3) {
+        const float* p = &path.pts[i * 2];
+        float px = p[0], py = p[1];
+        for (int k = 1; k <= 8; k++) {
+            float t = k / 8.0f, u = 1 - t;
+            float a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, e = t * t * t;
+            float qx = a * p[0] + b * p[2] + c * p[4] + e * p[6], qy = a * p[1] + b * p[3] + c * p[5] + e * p[7];
+            edge(px, py, qx, qy);
+            px = qx;
+            py = qy;
+        }
+    }
+    if (path.npts > 1) edge(path.pts[(path.npts - 1) * 2], path.pts[(path.npts - 1) * 2 + 1], path.pts[0], path.pts[1]);
+    return turns;
+}
+
+const Node* svgPick(const Node& svg, const Node& root, const StyleSheet& css, const Style& style, float w, float h,
+                    bool authorStyles, float x, float y) {
+    std::vector<const Node*> nodes;
+    SvgSource src = source(svg, root, css, style, w, h, authorStyles, &nodes);
+    if (src.shapes.empty()) return nullptr;
+    NSVGimage* parsed = nsvgParse(&src.shapes[0], "px", 96);
+    if (!parsed) return nullptr;
+    const Node* found = nullptr;
+    // Le doigt n'est pas précis : sans forme sous le point, on regarde juste autour.
+    const float around[9][2] = {{0, 0}, {-3, 0}, {3, 0}, {0, -3}, {0, 3}, {-3, -3}, {3, 3}, {-3, 3}, {3, -3}};
+    for (int k = 0; k < 9 && !found; k++) {
+        float px = x + around[k][0], py = y + around[k][1];
+        for (NSVGshape* sh = parsed->shapes; sh; sh = sh->next) {  // la dernière est au-dessus
+            if (px < sh->bounds[0] || px > sh->bounds[2] || py < sh->bounds[1] || py > sh->bounds[3] || !sh->id[0]) continue;
+            int turns = 0;
+            for (NSVGpath* p = sh->paths; p; p = p->next) turns += winding(*p, px, py);
+            size_t index = strtoul(sh->id, nullptr, 10);
+            if (turns && index < nodes.size()) found = nodes[index];
+        }
+    }
+    nsvgDelete(parsed);
+    return found;
 }
 
 std::shared_ptr<Image> svgRender(SvgSource src, int w, int h) {

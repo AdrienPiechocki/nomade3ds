@@ -196,6 +196,12 @@ private:
     // Met en page un bloc dans la bande [x, x + avail]. forced >= 0 impose la
     // largeur de sa boîte bordure (flottants, blocs en ligne, éléments flex).
     void block(const Node& n, const Style& s, const Ctx& ctx, float x, float avail, float forced) {
+        struct Current {  // les colonnes et les cellules passent ici sans node()
+            const Node*& slot;
+            const Node* before;
+            ~Current() { slot = before; }
+        } current{cur_, cur_};
+        cur_ = &n;
         if (full()) return;
         avail = std::max(avail, 20.0f);
         Box b = boxOf(s, avail);
@@ -1114,6 +1120,16 @@ private:
     Frame frame_;
     bool pendingSpace_ = false;
 };
+}
+
+const Node* Document::pick(const Item& item, float x, float y) const {
+    if (!item.drawing || !item.node || !dom || item.node->tag != "svg" || item.w <= 0 || item.h <= 0) return item.node;
+    auto style = styleCache.find(item.node);
+    if (style == styleCache.end()) return item.node;
+    float w = item.drawing->w, h = item.drawing->h;
+    const Node* shape = svgPick(*item.node, *dom, css, style->second, w, h, true, (x - item.x) * w / item.w,
+                                (y - item.y) * h / item.h);
+    return shape ? shape : item.node;
 }
 
 void Document::layout(const LayoutOptions& opt, const FontMetrics& fm) {

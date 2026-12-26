@@ -81,7 +81,7 @@ void App::navigate(Tab& t, const std::string& url, bool push, bool post, const s
         t.history.push_back({url, 0, 0});
         if (t.history.size() > 50) t.history.erase(t.history.begin());
         t.pos = t.history.size() - 1;
-        t.restoreY = -1;
+        t.restoreY = kNoRestore;
     }
     clearSelection();
     if (samePage) {
@@ -228,7 +228,7 @@ void App::applyScript(Tab& t) {
 bool App::pageEvent(const Node* n, const char* type) {
     std::shared_ptr<Document> d = tab().doc;
     if (!d || !d->script || !n) return true;
-    bool allowed = d->script->event(n, type);
+    bool allowed = std::string(type) == "tap" ? d->script->tap(n) : d->script->event(n, type);
     applyScript(tab());
     return allowed && tab().doc == d && !tab().loader;
 }
@@ -241,14 +241,16 @@ void App::poll() {
         if (d) {
             t.doc = d;
             t.x = 0;
-            t.y = 0;
+            // La page s'ouvre sur l'écran tactile, où l'on peut la toucher ; celui du haut
+            // se remplit en faisant défiler.
+            t.y = -kTopH / t.zoom;
             if (t.pos >= 0) t.history[t.pos].url = d->url;
             if (!text::startsWith(d->url, "about:")) store_.visit(d->url, d->title, time(nullptr));
             if (&t == &tab()) {
                 clearSelection();
                 velX_ = velY_ = 0;
                 if (!t.anchor.empty()) scrollTo(t.anchor);
-                else if (t.restoreY > 0) t.y = t.restoreY;
+                else if (t.restoreY != kNoRestore) t.y = t.restoreY;
                 clampView();
                 // Redirection par script dès l'arrivée : la page est remplacée dans
                 // l'historique, sinon « précédent » y renverrait sans fin.
@@ -315,8 +317,8 @@ void App::setZoom(float z) {
 void App::scrollTo(const std::string& anchor) {
     if (!doc()) return;
     auto it = doc()->anchors.find(anchor);
-    if (it != doc()->anchors.end()) tab().y = it->second;
-    else if (anchor == "top") tab().y = 0;
+    if (it != doc()->anchors.end()) tab().y = it->second - kTopH / tab().zoom;  // en haut de l'écran tactile
+    else if (anchor == "top") tab().y = minY();
     clampView();
 }
 
@@ -470,26 +472,35 @@ void App::activateControl(int index) {
 void App::tap(float px, float py) {
     Document* d = doc();
     if (!d) return;
-    float best = 7 / tab().zoom;
+    // Le plus précis l'emporte : d'abord ce qui réagit vraiment (lien, champ, bouton),
+    // puis le plus proche, puis le plus petit (le bouton plutôt que le fond de sa carte).
+    float reach = 7 / tab().zoom, best = reach, area = 0;
+    int level = 0;
     const Item* hit = nullptr;
+    const Node* node = nullptr;
     Script* js = d->script.get();
     for (const Item& it : d->items) {
-        bool target = it.link >= 0 || it.type == ItemType::Control;
-        if (!target && !js) continue;
         float dx = std::max({it.x - px, 0.0f, px - (it.x + it.w)});
         float dy = std::max({it.y - py, 0.0f, py - (it.y + it.h)});
         float dist = std::sqrt(dx * dx + dy * dy);
-        if (dist >= best || (!target && !js->clickable(it.node))) continue;
+        if (dist >= reach) continue;
+        bool target = it.link >= 0 || it.type == ItemType::Control;
+        const Node* n = it.drawing && dist == 0 ? d->pick(it, px, py) : it.node;
+        int l = target ? 2 : js ? js->clickable(n) : 0;
+        float a = it.w * it.h;
+        if (!l || l < level || (l == level && (dist > best || (dist == best && a > area)))) continue;
+        level = l;
         best = dist;
+        area = a;
         hit = &it;
-        if (dist == 0 && it.type != ItemType::Rect) break;
+        node = n;
     }
     if (!hit) return;
     if (hit->type == ItemType::Control) { activateControl(hit->ref); return; }
     // Copies : l'événement peut remettre la page en forme.
     std::string link = hit->link >= 0 ? d->links[hit->link] : "";
     std::shared_ptr<Document> keep = tab().doc;
-    if (!pageEvent(hit->node, "click") || link.empty()) return;
+    if (!pageEvent(node, "tap") || link.empty()) return;
     if (text::startsWith(link, "javascript:")) {
         keep->script->eval(url::decode(link.substr(11)));
         applyScript(tab());

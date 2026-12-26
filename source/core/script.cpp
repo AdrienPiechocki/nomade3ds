@@ -652,12 +652,20 @@ bool Script::event(const Node* n, const char* type) {
     return s.call("__dispatch", 2, args, 1) != 0;
 }
 
-bool Script::clickable(const Node* n) {
+int Script::clickable(const Node* n) {
     Impl& s = *p_;
-    if (!s.ctx || !n) return false;
+    if (!s.ctx || !n) return 0;
     s.start(kTickMs);
     JSValue args[1] = {JS_NewInt32(s.ctx, s.id(const_cast<Node*>(n)))};
-    return s.call("__clickable", 1, args, 0) != 0;
+    return s.call("__clickable", 1, args, 0);
+}
+
+bool Script::tap(const Node* n) {
+    Impl& s = *p_;
+    if (!s.ctx || !n) return true;
+    s.start(kEventMs);
+    JSValue args[1] = {JS_NewInt32(s.ctx, s.id(const_cast<Node*>(n)))};
+    return s.call("__tap", 1, args, 1) != 0;
 }
 
 void Script::eval(const std::string& code) {

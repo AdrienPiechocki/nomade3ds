@@ -69,6 +69,8 @@ struct Document {
     // Extrait formulaires, contrôles, images et titre. À appeler une fois.
     void collect();
     void layout(const LayoutOptions& opt, const FontMetrics& fm);
+    // Élément visé au point (x, y) de l'item : la forme précise dans un dessin SVG.
+    const Node* pick(const Item& item, float x, float y) const;
 
     std::unordered_map<const Node*, int> controlIndex, imageIndex;
     // Dessins SVG déjà tracés, repris tant que leur contenu ne change pas.

@@ -16,4 +16,7 @@ struct SvgSource {
 // root : la page, pour les références <use href="#...">.
 SvgSource svgSource(const Node& svg, const Node& root, const StyleSheet& css, const Style& style, float w, float h,
                     bool authorStyles);
+// Forme du dessin située au point (x, y), pour les cartes et graphiques cliquables.
+const Node* svgPick(const Node& svg, const Node& root, const StyleSheet& css, const Style& style, float w, float h,
+                    bool authorStyles, float x, float y);
 std::shared_ptr<Image> svgRender(SvgSource src, int w, int h);

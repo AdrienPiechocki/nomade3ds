@@ -54,7 +54,8 @@ void styles(const Node& n, Document& d, const std::string& base, int& sheets, si
              text::lower(n.get("rel")).find("alternate") == std::string::npos && sheets < kMaxSheets) {
         std::string media = text::lower(n.get("media"));
         std::string u = url::resolve(base, n.get("href"));
-        if (media.find("print") == std::string::npos && url::isLoadable(u) && !n.get("href").empty() &&
+        // Les feuilles de polices ne servent à rien : la console a la sienne.
+        if (media.find("print") == std::string::npos && u.find("//fonts.googleapis.com/") == std::string::npos && url::isLoadable(u) && !n.get("href").empty() &&
             cssBytes < kMaxCssTotal) {
             sheets++;
             http::Request r;

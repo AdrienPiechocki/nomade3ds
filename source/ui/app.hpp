@@ -1,5 +1,6 @@
 #pragma once
 #include "layout_const.hpp"
+const float kNoRestore = -1e9f;
 #include "../core/loader.hpp"
 #include "platform.hpp"
 #include "storage.hpp"
@@ -25,7 +26,7 @@ private:
         std::unique_ptr<Loader> loader;
         float x = 0, y = 0, zoom = 1;
         std::string anchor;   // ancre à atteindre à l'arrivée de la page
-        float restoreY = -1;  // position à retrouver (précédent / suivant)
+        float restoreY = kNoRestore;  // position à retrouver après chargement
         bool imagesPending = false;
         int lastUsed = 0;
     };

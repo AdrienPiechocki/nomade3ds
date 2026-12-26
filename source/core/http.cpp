@@ -3,6 +3,7 @@
 #include "sync.hpp"
 #include "text.hpp"
 #include <cstdio>
+#include <vector>
 #include <curl/curl.h>
 
 namespace http {
@@ -45,6 +46,35 @@ int onProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
 }
 }
 
+// Les requêtes se suivent sur les mêmes connexions : sur la console, chaque négociation
+// TLS coûte cher. Deux réserves, pour ne jamais mêler les requêtes avec et sans cookies.
+namespace {
+const size_t kIdle = 2;
+Mutex gPoolLock;
+std::vector<CURL*> gPool[2];
+
+CURL* take(bool cookies) {
+    gPoolLock.lock();
+    CURL* c = nullptr;
+    if (!gPool[cookies].empty()) {
+        c = gPool[cookies].back();
+        gPool[cookies].pop_back();
+    }
+    gPoolLock.unlock();
+    if (c) curl_easy_reset(c);  // garde les connexions ouvertes
+    else c = curl_easy_init();
+    return c;
+}
+
+void give(CURL* c, bool cookies) {
+    gPoolLock.lock();
+    bool keep = gPool[cookies].size() < kIdle;
+    if (keep) gPool[cookies].push_back(c);
+    gPoolLock.unlock();
+    if (!keep) curl_easy_cleanup(c);
+}
+}
+
 void init(const std::string& caFile, const std::string& cookieFile) {
     gCa = caFile;
     gCookies = cookieFile;
@@ -56,6 +86,10 @@ void init(const std::string& caFile, const std::string& cookieFile) {
 }
 
 void shutdown() {
+    for (auto& pool : gPool) {
+        for (CURL* c : pool) curl_easy_cleanup(c);
+        pool.clear();
+    }
     if (gShare) curl_share_cleanup(gShare);
     gShare = nullptr;
     curl_global_cleanup();
@@ -75,7 +109,7 @@ void clearCookies() {
 Response fetch(const Request& req) {
     Response res;
     res.finalUrl = req.url;
-    CURL* c = curl_easy_init();
+    CURL* c = take(req.cookies);
     if (!c) { res.error = tr("Mémoire insuffisante", "Out of memory"); return res; }
     Sink sink{&res, &req};
     char err[CURL_ERROR_SIZE] = {0};
@@ -137,7 +171,10 @@ Response fetch(const Request& req) {
         else res.error = err[0] ? err : curl_easy_strerror(rc);
     }
     curl_slist_free_all(headers);
-    curl_easy_cleanup(c);
+    if (req.cookies) curl_easy_setopt(c, CURLOPT_COOKIELIST, "FLUSH");  // écrit le fichier
+    // Rien ne doit garder de pointeur vers cette requête.
+    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, nullptr);
+    give(c, req.cookies);
     return res;
 }
 }

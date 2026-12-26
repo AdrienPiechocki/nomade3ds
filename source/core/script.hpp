@@ -21,7 +21,10 @@ public:
               const Fetcher& fetcher = Fetcher());
     // Envoie un événement à l'élément. Faux : la page annule l'action par défaut.
     bool event(const Node* n, const char* type);
-    bool clickable(const Node* n);
+    // 0 : ne réagit pas ; 1 : écouteur global seulement ; 2 : bouton ou écouteur proche.
+    int clickable(const Node* n);
+    // Toucher : appui puis clic. Faux : la page annule l'action par défaut.
+    bool tap(const Node* n);
     void eval(const std::string& code);  // liens « javascript: »
     void tick();                         // minuteries arrivées à échéance
 
