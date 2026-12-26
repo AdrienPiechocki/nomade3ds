@@ -70,6 +70,17 @@ Avec devkitPro installé (`3ds-dev`, `3ds-curl`, `3ds-mbedtls`, `3ds-zlib`,
 make
 ```
 
+### Fichier .cia (menu HOME)
+
+Après la compilation, avec `makerom` et `bannertool` installés :
+
+```
+tools/make-cia.sh
+```
+
+Le `.cia` s'installe avec FBI sur une console à firmware personnalisé (Luma3DS),
+puis se lance depuis le menu HOME. Les réglages sont les mêmes qu'avec le `.3dsx`.
+
 ## Développer sur PC
 
 `make -C tests` teste le moteur. `make -C host` construit un simulateur qui

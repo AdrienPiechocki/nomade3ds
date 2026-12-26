@@ -5,3 +5,4 @@ build/
 host/sim
 host/simdata/
 tests/test_core
+*.cia

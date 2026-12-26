@@ -16,7 +16,7 @@ BUILD       := build
 SOURCES     := source/core source/ui source/platform/3ds
 ROMFS       := romfs
 APP_TITLE   := Nomade3DS
-APP_DESCRIPTION := Navigateur web sans JavaScript
+APP_DESCRIPTION := Web browser without JavaScript
 APP_AUTHOR  := Nomade
 
 ARCH    := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
@@ -48,7 +48,7 @@ all: $(BUILD)
 $(BUILD):
 	@mkdir -p $@
 clean:
-	@rm -rf $(BUILD) $(TARGET).3dsx $(TARGET).smdh $(TARGET).elf
+	@rm -rf $(BUILD) $(TARGET).3dsx $(TARGET).smdh $(TARGET).elf $(TARGET).cia
 
 else
 
