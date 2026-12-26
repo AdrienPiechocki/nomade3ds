@@ -113,3 +113,6 @@ Dessins SVG : [nanosvg](https://github.com/memononen/nanosvg), licence zlib
 
 Le fichier `sdmc:/3ds/nomade3ds/log.txt` note les téléchargements faits par les scripts, leurs
 erreurs, les appuis et la durée des actions. Il repart de zéro à chaque lancement.
+
+## Licence
+Code sous licence [MIT](LICENSE). Les bibliothèques de `third_party/` gardent leurs propres licences (voir ci-dessus).
