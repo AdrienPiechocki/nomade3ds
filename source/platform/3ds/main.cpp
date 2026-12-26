@@ -235,7 +235,9 @@ int main() {
         }
         C2D_TextBufDelete(canvas.buf);
     }
-    C3D_FrameSync();
+    // Pas de C3D_FrameSync ici : après une fermeture par le menu HOME, l'écran ne nous
+    // appartient plus et l'attente du rafraîchissement ne finirait jamais.
+    // C3D_Fini attend lui-même la fin du travail du GPU.
     freeDeadTextures();
 
     http::shutdown();
