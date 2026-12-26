@@ -212,6 +212,26 @@ std::shared_ptr<Document> Loader::build() {
     }
     if (doc->title.empty()) doc->title = doc->url;
     doc->layout(req_.layout, fm_);
+    // Page entièrement fabriquée par du JavaScript que Nomade n'exécute pas (modules, ou
+    // scripts désactivés) : on le dit, plutôt que de montrer un écran blanc.
+    bool blank = std::none_of(doc->items.begin(), doc->items.end(), [](const Item& i) {
+        return i.type != ItemType::Rect || i.drawing;
+    });
+    std::string lowered = blank ? text::lower(html) : std::string();
+    if (blank && !cancel_ && lowered.find(active ? "type=\"module\"" : "<script") != std::string::npos) {
+        auto notice = std::make_shared<Document>();
+        notice->url = doc->url;
+        notice->title = doc->title;
+        notice->dom = parseHtml(messagePage(
+            tr("Page sans contenu", "Page with no content"),
+            active ? tr("Ce site construit sa page avec un JavaScript trop récent pour Nomade.",
+                        "This site builds its page with JavaScript that is too modern for Nomade.")
+                   : tr("Ce site a besoin de JavaScript. Vous pouvez l'activer dans les paramètres.",
+                        "This site needs JavaScript. You can turn it on in the settings."), ""), false);
+        notice->collect();
+        notice->layout(req_.layout, fm_);
+        doc = notice;
+    }
     return cancel_ ? nullptr : doc;
 }
 

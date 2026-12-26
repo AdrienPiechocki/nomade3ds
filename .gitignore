@@ -7,3 +7,4 @@ host/simdata/
 tests/test_core
 *.cia
 tests/obj/
+host/obj/
