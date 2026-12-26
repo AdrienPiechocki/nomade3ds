@@ -182,6 +182,12 @@ class Element extends parent(NodeBase) {
   get open() { return this.hasAttribute('open'); }
   set open(v) { this.toggleAttribute('open', !!v); }
   get form() { return this.closest('form'); }
+  get elements() {
+    const list = this.querySelectorAll('input,select,textarea,button');
+    for (const e of list) for (const k of [e.getAttribute('name'), e.getAttribute('id')])
+      if (k && !(k in list)) Object.defineProperty(list, k, { value: e });
+    return list;
+  }
   get href() { const v = this.getAttribute('href'); return v === null ? '' : N.resolve(v); }
   set href(v) { this.setAttribute('href', v); }
   get src() { const v = this.getAttribute('src'); return v === null ? '' : N.resolve(v); }
@@ -192,9 +198,17 @@ class Element extends parent(NodeBase) {
   get clientHeight() { return 0; }
   getBoundingClientRect() { return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   focus() {} blur() {} scrollIntoView() {}
+  getComputedTextLength() { return this.textContent.length * 6; }
+  getBBox() { return { x: 0, y: 0, width: this.getComputedTextLength(), height: 12 }; }
+  setAttributeNS(_, n, v) { this.setAttribute(n.replace(/^.*:/, ''), v); }
+  getAttributeNS(_, n) { return this.getAttribute(n); }
+  get tabIndex() { return Number(this.getAttribute('tabindex') || 0); }
+  set tabIndex(v) { this.setAttribute('tabindex', v); }
+  animate() { return { cancel() {}, finished: Promise.resolve() }; }
+  getAnimations() { return []; }
   click() { dispatch(this, 'click'); }
 }
-for (const n of ['id', 'title', 'name', 'type', 'alt', 'rel', 'placeholder'])
+for (const n of ['id', 'title', 'name', 'type', 'alt', 'rel', 'placeholder', 'content', 'lang', 'action', 'method', 'min', 'max'])
   Object.defineProperty(Element.prototype, n, { configurable: true,
     get() { return this.getAttribute(n) || ''; }, set(v) { this.setAttribute(n, v); } });
 
@@ -346,6 +360,44 @@ const storage = () => {
     removeItem: k => { m.delete(String(k)); }, clear: () => m.clear(), key: i => [...m.keys()][i] || null,
     get length() { return m.size; } };
 };
+const born = Date.now();
+// Le moteur n'a pas « Intl » : formats français ou anglais courants.
+const two = n => String(n).padStart(2, '0');
+const french = l => !String(l || 'fr').startsWith('en');
+const number = (v, locale, o) => {
+  o = o || {};
+  const min = o.minimumFractionDigits || (o.style === 'currency' ? 2 : 0);
+  const max = Math.max(min, o.maximumFractionDigits === undefined ? (o.style === 'currency' ? 2 : 3) : o.maximumFractionDigits);
+  if (!Number.isFinite(v)) return String(v);
+  let [int, dec = ''] = Math.abs(o.style === 'percent' ? v * 100 : v).toFixed(Math.min(max, 20)).split('.');
+  while (dec.length > min && dec.endsWith('0')) dec = dec.slice(0, -1);
+  const fr = french(locale);
+  if (o.useGrouping !== false) int = int.replace(/\B(?=(\d{3})+(?!\d))/g, fr ? '\u202f' : ',');
+  let out = (v < 0 ? '-' : o.signDisplay === 'always' || (o.signDisplay === 'exceptZero' && v > 0) ? '+' : '') + int + (dec ? (fr ? ',' : '.') + dec : '');
+  if (o.style === 'percent') out += fr ? '\u202f%' : '%';
+  if (o.style === 'currency') out = fr ? out + '\u00a0€' : '€' + out;
+  return out;
+};
+const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const date = (d, locale, o) => {
+  d = d === undefined ? new Date() : new Date(d);
+  if (isNaN(d)) return 'Invalid Date';
+  o = o || {};
+  if (String(locale).endsWith('-CA')) return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  if (o.month === 'long' || o.month === 'short') {
+    const m = months[d.getMonth()];
+    return [o.day ? d.getDate() : '', o.month === 'short' ? m.slice(0, 4) : m, o.year ? d.getFullYear() : ''].filter(x => x !== '').join(' ');
+  }
+  return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear();
+};
+Number.prototype.toLocaleString = function (l, o) { return number(Number(this), l, o); };
+Date.prototype.toLocaleDateString = function (l, o) { return date(this, l, o); };
+Date.prototype.toLocaleTimeString = function () { return two(this.getHours()) + ':' + two(this.getMinutes()); };
+Date.prototype.toLocaleString = function (l, o) { return this.toLocaleDateString(l, o) + ' ' + this.toLocaleTimeString(); };
+const Intl = {
+  NumberFormat: function (l, o) { return { format: v => number(Number(v), l, o) }; },
+  DateTimeFormat: function (l, o) { return { format: v => date(v, l, o) }; }
+};
 const nothing = () => {};
 class URLSearchParams {
   constructor(q) {
@@ -407,7 +459,19 @@ Object.assign(g, {
   removeEventListener: (t, f) => Target.prototype.removeEventListener.call(win, t, f),
   dispatchEvent: e => dispatch(g, e),
   Event: class { constructor(type, o) { this.type = type; this.bubbles = !!(o && o.bubbles); this.detail = o && o.detail; } },
-  Element, HTMLElement: Element, Node: NodeBase, URL, URLSearchParams,
+  Element, HTMLElement: Element, Node: NodeBase, URL, URLSearchParams, Intl,
+  fetch: (input, o) => new Promise((resolve, reject) => {
+    const method = String((o && o.method) || 'GET').toUpperCase();
+    const r = method === 'GET' ? N.fetch(String(input.url || input)) : null;
+    if (!r) { reject(new TypeError('requête refusée')); return; }
+    const [status, url, type, body] = r;
+    resolve({ ok: status >= 200 && status < 300, status, url, redirected: false,
+      headers: { get: n => String(n).toLowerCase() === 'content-type' ? type : null },
+      text: () => Promise.resolve(body), json: () => new Promise(f => f(JSON.parse(body))) });
+  }),
+  performance: { now: () => Date.now() - born, getEntriesByType: () => [] },
+  AbortSignal: { timeout: () => ({ aborted: false }) },
+  AbortController: class { constructor() { this.signal = { aborted: false, addEventListener: nothing }; } abort() { this.signal.aborted = true; } },
   MutationObserver: Observer, IntersectionObserver: Observer, ResizeObserver: Observer
 });
 g.CustomEvent = g.Event;

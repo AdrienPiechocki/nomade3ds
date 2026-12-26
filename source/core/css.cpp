@@ -694,7 +694,10 @@ void StyleSheet::block(const std::string& css, size_t& i, int vw, int depth) {
         if (!head.empty() && head[0] == '@') {
             bool group = text::startsWith(head, "@layer") ||
                          (text::startsWith(head, "@supports") && head.find(" not ") == std::string::npos) ||
-                         (text::startsWith(head, "@media") && mediaApplies(head.substr(6), vw));
+                         (text::startsWith(head, "@media") && mediaApplies(head.substr(6), vw)) ||
+                         // Le conteneur est au plus aussi large que l'écran : on le traite comme lui.
+                         (text::startsWith(head, "@container") && head.find('(') != std::string::npos &&
+                          mediaApplies(head.substr(head.find('(')), vw));
             if (group && depth < 6) {
                 i = open + 1;
                 block(css, i, vw, depth + 1);

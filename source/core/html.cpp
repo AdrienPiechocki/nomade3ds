@@ -120,7 +120,9 @@ private:
         std::string tag = el->tag;
         implicitClose(tag);
         Node* raw = append(std::move(el));
-        if (in(tag, {"script", "style", "textarea", "title", "iframe", "svg", "template"}) || (scripts_ && tag == "noscript")) {
+        // Les scripts remplissent les dessins SVG : on les garde quand ils tournent.
+        if (in(tag, {"script", "style", "textarea", "title", "iframe", "template"}) || (tag == "svg" && !scripts_) ||
+            (scripts_ && tag == "noscript")) {
             if (selfClose) return j;
             std::string end = "</" + tag;
             size_t e = j;

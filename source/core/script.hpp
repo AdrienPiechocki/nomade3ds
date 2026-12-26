@@ -3,6 +3,12 @@
 #pragma once
 #include "document.hpp"
 #include <atomic>
+#include <functional>
+
+// Réponse à un fetch() de la page.
+struct Fetched { int status = 0; std::string url, type, body; };
+// Faux : refusé ou impossible.
+using Fetcher = std::function<bool(const std::string& url, Fetched& out)>;
 
 class Script {
 public:
@@ -10,7 +16,9 @@ public:
     ~Script();
     // Exécute les scripts de la page dans l'ordre, puis DOMContentLoaded, load
     // et les minuteries courtes. code : (élément <script>, source).
-    void load(const std::vector<std::pair<Node*, std::string>>& code, const std::atomic<bool>* cancel);
+    // fetcher : sert les fetch() pendant le chargement seulement.
+    void load(const std::vector<std::pair<Node*, std::string>>& code, const std::atomic<bool>* cancel,
+              const Fetcher& fetcher = Fetcher());
     // Envoie un événement à l'élément. Faux : la page annule l'action par défaut.
     bool event(const Node* n, const char* type);
     bool clickable(const Node* n);

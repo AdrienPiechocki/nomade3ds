@@ -17,7 +17,15 @@ const size_t kMaxImageBytes = 768 * 1024;
 const size_t kImageBudget = 3 * 1024 * 1024;  // pixels décodés, par page
 const size_t kMaxScript = 192 * 1024;          // par fichier
 const size_t kMaxScriptTotal = 384 * 1024;
-const size_t kMaxScripts = 12;
+const size_t kMaxScripts = 40;
+const int kMaxFetches = 10;                    // fetch() d'une page
+const size_t kMaxFetch = 256 * 1024;
+
+std::string originOf(const std::string& u) {
+    size_t a = u.find("://");
+    if (a == std::string::npos) return "";
+    return text::lower(u.substr(0, u.find_first_of("/?#", a + 3)));
+}
 
 std::string metaCharset(const std::string& html) {
     std::string head = text::lower(html.substr(0, 4096));
@@ -172,7 +180,28 @@ std::shared_ptr<Document> Loader::build() {
         size_t bytes = 0;
         scripts(*doc->dom, doc->url, code, bytes, cancel_, progress_);
         doc->script = std::make_shared<Script>(*doc);
-        doc->script->load(code, &cancel_);
+        std::string origin = originOf(doc->url);
+        int fetches = 0;
+        // Comme un navigateur : un autre site n'est lisible que s'il l'autorise, et sans cookies.
+        Fetcher fetcher = [this, origin, &fetches](const std::string& u, Fetched& out) {
+            if (cancel_ || !url::isLoadable(u) || originOf(u).empty() || ++fetches > kMaxFetches) return false;
+            bool same = originOf(u) == origin;
+            http::Request r;
+            r.url = url::withoutFragment(u);
+            r.maxBytes = kMaxFetch;
+            r.timeout = 10;
+            r.cookies = same;
+            if (!same) r.origin = origin;
+            r.cancel = &cancel_;
+            r.progress = &progress_;
+            http::Response res = http::fetch(r);
+            if (!res.ok() || res.truncated) return false;
+            if (originOf(res.finalUrl) != origin &&
+                (same || (res.allowOrigin != "*" && text::lower(res.allowOrigin) != origin))) return false;
+            out = {int(res.status), res.finalUrl, res.contentType, text::toUtf8(res.body, res.charset)};
+            return true;
+        };
+        doc->script->load(code, &cancel_, fetcher);
         if (doc->script->takeDirty()) doc->refresh();
     }
     if (doc->title.empty()) doc->title = doc->url;

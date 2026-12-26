@@ -15,7 +15,7 @@ namespace {
 // Limites pour l'ancienne 3DS : processeur lent et peu de mémoire.
 const size_t kMemory = 6 * 1024 * 1024;
 const size_t kStack = 128 * 1024;  // le fil principal du .cia en a 256 Ko
-const uint64_t kLoadMs = 4000, kEventMs = 1500, kTickMs = 250;
+const uint64_t kLoadMs = 10000, kEventMs = 1500, kTickMs = 400;
 const size_t kMaxNodes = 60000;
 const size_t kMaxFragment = 256 * 1024;
 const int kMaxDepth = 120;
@@ -186,6 +186,7 @@ struct Script::Impl {
     size_t created = 0;
     uint64_t deadline = 0, nextTick = 0;
     const std::atomic<bool>* cancel = nullptr;
+    Fetcher fetcher;
     bool expired = false, dirty = false;
     int errors = 0;
     std::string error, navigation, message;
@@ -354,7 +355,7 @@ struct Script::Impl {
     enum Op {
         kRoot, kTag, kText, kSetText, kParent, kChildren, kGet, kSet, kDel, kCreate, kCreateText, kClone,
         kInsert, kRemove, kHtml, kSetHtml, kInsertHtml, kQuery, kById, kValue, kSetValue, kChecked,
-        kSetChecked, kWrite, kNavigate, kMessage, kResolve, kUrl, kTitle, kSetTitle, kJoin, kCount
+        kSetChecked, kWrite, kNavigate, kMessage, kResolve, kUrl, kTitle, kSetTitle, kJoin, kFetch, kCount
     };
 
     static JSValue native(JSContext* c, JSValueConst, int argc, JSValueConst* argv, int op) {
@@ -409,6 +410,19 @@ struct Script::Impl {
         case kResolve: return string(url::resolve(s.d.url, str(0)));
         case kUrl: return string(s.d.url);
         case kJoin: return string(url::resolve(str(0), str(1)));
+        case kFetch: {
+            Fetched f;
+            uint64_t before = nowMs();
+            bool ok = s.fetcher && s.fetcher(url::resolve(s.d.url, str(0)), f);
+            s.deadline += nowMs() - before;  // l'attente du réseau n'est pas du calcul
+            if (!ok) return JS_NULL;
+            JSValue a = JS_NewArray(c);
+            JS_SetPropertyUint32(c, a, 0, integer(f.status));
+            JS_SetPropertyUint32(c, a, 1, string(f.url));
+            JS_SetPropertyUint32(c, a, 2, string(f.type));
+            JS_SetPropertyUint32(c, a, 3, string(f.body));
+            return a;
+        }
         case kTitle: return string(s.d.title);
         case kSetTitle: s.d.title = str(0).substr(0, 300); return JS_UNDEFINED;
         case kById: {
@@ -557,7 +571,7 @@ Script::Script(Document& d) : p_(new Impl(d)) {
     static const char* names[Impl::kCount] = {
         "root", "tag", "text", "setText", "parent", "children", "get", "set", "del", "create", "createText",
         "clone", "insert", "remove", "html", "setHtml", "insertHtml", "query", "byId", "value", "setValue",
-        "checked", "setChecked", "write", "navigate", "message", "resolve", "url", "title", "setTitle", "join"};
+        "checked", "setChecked", "write", "navigate", "message", "resolve", "url", "title", "setTitle", "join", "fetch"};
     JSValue global = JS_GetGlobalObject(s.ctx);
     JSValue dom = JS_NewObject(s.ctx);
     for (int i = 0; i < Impl::kCount; i++)
@@ -575,10 +589,12 @@ Script::~Script() {
     if (p_->rt) JS_FreeRuntime(p_->rt);
 }
 
-void Script::load(const std::vector<std::pair<Node*, std::string>>& code, const std::atomic<bool>* cancel) {
+void Script::load(const std::vector<std::pair<Node*, std::string>>& code, const std::atomic<bool>* cancel,
+                  const Fetcher& fetcher) {
     Impl& s = *p_;
     if (!s.ctx) return;
     s.cancel = cancel;
+    s.fetcher = fetcher;
     s.start(kLoadMs);
     for (const auto& c : code) {
         if (s.expired) break;
@@ -589,6 +605,7 @@ void Script::load(const std::vector<std::pair<Node*, std::string>>& code, const 
     s.current = nullptr;
     if (!s.expired) s.call("__ready", 0, nullptr, 0);
     s.cancel = nullptr;  // n'existe plus une fois la page chargée
+    s.fetcher = nullptr;
 }
 
 bool Script::event(const Node* n, const char* type) {

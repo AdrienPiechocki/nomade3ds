@@ -160,6 +160,13 @@ int main() {
 
     shows("<p id=a></p><script>const u = new URL('c?x=1&y=a+b#h', location.href);"
           "a_ = document.getElementById('a'); a_.textContent = u.pathname + ' ' + u.searchParams.get('y');</script>", "/a/c a b ");
+    shows("<p id=a></p><form id=f><input name=q value=z></form><svg><text id=t>g</text></svg><script>"
+          "const d = new Date(2026, 11, 26, 12); a_ = document.getElementById('a');"
+          "a_.textContent = (1234.5).toLocaleString('fr-FR') + ' ' + new Intl.DateTimeFormat('fr-CA').format(d) + ' ' +"
+          "document.getElementById('f').elements.q.value + document.querySelector('#t').textContent;</script>", "1\xe2\x80\xaf" "234,5 2026-12-26 zg ");
+    assert(words(*render("<p>non</p><p>x</p>", "@container c (max-width: 520px) { p { display: none } }")) == "");
+    assert(words(*render("<p>oui</p>", "@container (min-width: 900px) { p { display: none } }")) == "oui ");
+    assert(words(*render("<a href=/ aria-label=Accueil><svg><path d=x></svg></a>")) == "Accueil ");
     {
         auto d = runScripts("<div id=menu hidden>contenu</div><div id=b>voir plus</div><a id=l href=/x>lien</a>"
                             "<input id=i value=un><input type=checkbox id=c><script>"

@@ -31,6 +31,14 @@ size_t onData(char* p, size_t size, size_t n, void* user) {
     return len;
 }
 
+size_t onHeader(char* p, size_t size, size_t n, void* user) {
+    Response* res = static_cast<Response*>(user);
+    std::string line(p, size * n), low = text::lower(line);
+    if (low.compare(0, 5, "http/") == 0) res->allowOrigin.clear();  // redirection suivie
+    else if (low.compare(0, 28, "access-control-allow-origin:") == 0) res->allowOrigin = text::trim(line.substr(28));
+    return size * n;
+}
+
 int onProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
     const Request* r = static_cast<const Request*>(user);
     return r->cancel && r->cancel->load() ? 1 : 0;
@@ -72,9 +80,14 @@ Response fetch(const Request& req) {
     Sink sink{&res, &req};
     char err[CURL_ERROR_SIZE] = {0};
     curl_easy_setopt(c, CURLOPT_URL, req.url.c_str());
-    curl_easy_setopt(c, CURLOPT_SHARE, gShare);
-    curl_easy_setopt(c, CURLOPT_COOKIEFILE, gCookies.c_str());
-    curl_easy_setopt(c, CURLOPT_COOKIEJAR, gCookies.c_str());
+    if (req.cookies) {
+        curl_easy_setopt(c, CURLOPT_SHARE, gShare);
+        curl_easy_setopt(c, CURLOPT_COOKIEFILE, gCookies.c_str());
+        curl_easy_setopt(c, CURLOPT_COOKIEJAR, gCookies.c_str());
+    }
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, onHeader);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &res);
+    if (req.timeout) curl_easy_setopt(c, CURLOPT_TIMEOUT, req.timeout);
     curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(c, CURLOPT_MAXREDIRS, 8L);
@@ -95,6 +108,7 @@ Response fetch(const Request& req) {
     if (!gCa.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, gCa.c_str());
     curl_slist* headers = curl_slist_append(nullptr, "Accept: text/html,application/xhtml+xml,text/plain,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5");
     headers = curl_slist_append(headers, tr("Accept-Language: fr,fr-FR;q=0.9,en;q=0.6", "Accept-Language: en,en-US;q=0.9,fr;q=0.6"));
+    if (!req.origin.empty()) headers = curl_slist_append(headers, ("Origin: " + req.origin).c_str());
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
     if (req.post) {
         curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, long(req.postData.size()));
