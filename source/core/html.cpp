@@ -24,7 +24,7 @@ bool isSpace(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r' ||
 
 class Parser {
 public:
-    explicit Parser(const std::string& s) : s_(s) {}
+    Parser(const std::string& s, bool scripts, bool fragment) : s_(s), scripts_(scripts), fragment_(fragment) {}
 
     std::unique_ptr<Node> run() {
         std::unique_ptr<Node> root(new Node);
@@ -57,7 +57,7 @@ public:
                 i++;
             }
         }
-        addImplied(*root);
+        if (!fragment_) addImplied(*root);
         return root;
     }
 
@@ -120,7 +120,7 @@ private:
         std::string tag = el->tag;
         implicitClose(tag);
         Node* raw = append(std::move(el));
-        if (in(tag, {"script", "style", "textarea", "title", "iframe", "svg", "template"})) {
+        if (in(tag, {"script", "style", "textarea", "title", "iframe", "svg", "template"}) || (scripts_ && tag == "noscript")) {
             if (selfClose) return j;
             std::string end = "</" + tag;
             size_t e = j;
@@ -130,10 +130,10 @@ private:
                 if (text::lower(s_.substr(e, end.size())) == end) break;
             }
             // Le contenu des scripts, SVG et gabarits ne sert à rien ici.
-            if (tag == "style" || tag == "textarea" || tag == "title") {
+            if (tag == "style" || tag == "textarea" || tag == "title" || (scripts_ && tag == "script")) {
                 std::unique_ptr<Node> t(new Node);
                 t->text = s_.substr(j, e - j);
-                if (tag != "style") t->text = text::decodeEntities(t->text);
+                if (tag != "style" && tag != "script") t->text = text::decodeEntities(t->text);
                 t->parent = raw;
                 raw->children.push_back(std::move(t));
                 count_++;
@@ -197,10 +197,12 @@ private:
     }
 
     const std::string& s_;
+    bool scripts_, fragment_;
     Node* cur_ = nullptr;
     int depth_ = 0;
     int count_ = 0;
 };
 }
 
-std::unique_ptr<Node> parseHtml(const std::string& html) { return Parser(html).run(); }
+std::unique_ptr<Node> parseHtml(const std::string& html, bool scripts) { return Parser(html, scripts, false).run(); }
+std::unique_ptr<Node> parseFragment(const std::string& html) { return Parser(html, true, true).run(); }

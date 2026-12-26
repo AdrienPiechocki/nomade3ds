@@ -1,6 +1,7 @@
 #include "lang.hpp"
 #include "loader.hpp"
 #include "http.hpp"
+#include "script.hpp"
 #include "text.hpp"
 #include "url.hpp"
 #include <algorithm>
@@ -14,6 +15,9 @@ const size_t kMaxCssTotal = 2048 * 1024;  // toutes les feuilles d'une page
 const int kMaxSheets = 4;
 const size_t kMaxImageBytes = 768 * 1024;
 const size_t kImageBudget = 3 * 1024 * 1024;  // pixels décodés, par page
+const size_t kMaxScript = 192 * 1024;          // par fichier
+const size_t kMaxScriptTotal = 384 * 1024;
+const size_t kMaxScripts = 12;
 
 std::string metaCharset(const std::string& html) {
     std::string head = text::lower(html.substr(0, 4096));
@@ -59,6 +63,35 @@ void styles(const Node& n, Document& d, const std::string& base, int& sheets, si
     }
     for (const auto& c : n.children) styles(*c, d, base, sheets, cssBytes, cancel, progress, width);
 }
+
+// Sources des scripts classiques, dans l'ordre de la page.
+void scripts(Node& n, const std::string& base, std::vector<std::pair<Node*, std::string>>& out, size_t& bytes,
+             const std::atomic<bool>& cancel, std::atomic<size_t>& progress) {
+    if (cancel || n.isText()) return;
+    if (n.tag == "script") {
+        std::string type = text::lower(n.get("type"));
+        if (!type.empty() && type.find("javascript") == std::string::npos) return;  // données, modules
+        if (out.size() >= kMaxScripts || bytes >= kMaxScriptTotal) return;
+        std::string code;
+        if (const std::string* src = n.attr("src")) {
+            http::Request r;
+            r.url = url::resolve(base, *src);
+            if (!url::isLoadable(r.url)) return;
+            r.maxBytes = std::min(kMaxScript, kMaxScriptTotal - bytes);
+            r.cancel = &cancel;
+            r.progress = &progress;
+            http::Response res = http::fetch(r);
+            // Un script coupé ne s'analyserait pas.
+            if (!res.ok() || res.truncated || res.status >= 400) return;
+            code = text::toUtf8(res.body, res.charset);
+        } else code = n.textContent();
+        if (code.size() > kMaxScript) return;
+        bytes += code.size();
+        if (!code.empty()) out.emplace_back(&n, std::move(code));
+        return;
+    }
+    for (const auto& c : n.children) scripts(*c, base, out, bytes, cancel, progress);
+}
 }
 
 Loader::Loader(LoadRequest req, const FontMetrics& fm) : req_(std::move(req)), fm_(fm) {
@@ -89,6 +122,7 @@ std::shared_ptr<Document> Loader::build() {
     std::string html;
     doc->url = req_.url;
     bool network = req_.internalHtml.empty();
+    bool active = false;  // JavaScript pour cette page
     if (!network) html = req_.internalHtml;
     else {
         http::Request r;
@@ -112,6 +146,7 @@ std::shared_ptr<Document> Loader::build() {
             } else if (ct.empty() || ct.find("html") != std::string::npos) {
                 std::string cs = res.charset.empty() ? metaCharset(res.body) : res.charset;
                 html = text::toUtf8(res.body, cs);
+                active = req_.scripts;
             } else if (ct.find("text/") == 0 || ct.find("json") != std::string::npos ||
                        ct.find("xml") != std::string::npos) {
                 html = "<pre>" + text::escapeHtml(text::toUtf8(res.body, res.charset)) + "</pre>";
@@ -123,7 +158,7 @@ std::shared_ptr<Document> Loader::build() {
                 html = messagePage(tr("Page vide", "Empty page"), tr("Code HTTP ", "HTTP code ") + std::to_string(res.status), req_.url);
         }
     }
-    doc->dom = parseHtml(html);
+    doc->dom = parseHtml(html, active);
     doc->collect();
     if (req_.layout.authorStyles) {
         int sheets = 0;
@@ -131,6 +166,14 @@ std::shared_ptr<Document> Loader::build() {
         styles(*doc->dom, *doc, doc->url, sheets, cssBytes, cancel_, progress_, req_.layout.width);
     } else {
         doc->css = StyleSheet();
+    }
+    if (active && !cancel_) {
+        std::vector<std::pair<Node*, std::string>> code;
+        size_t bytes = 0;
+        scripts(*doc->dom, doc->url, code, bytes, cancel_, progress_);
+        doc->script = std::make_shared<Script>(*doc);
+        doc->script->load(code, &cancel_);
+        if (doc->script->takeDirty()) doc->refresh();
     }
     if (doc->title.empty()) doc->title = doc->url;
     doc->layout(req_.layout, fm_);

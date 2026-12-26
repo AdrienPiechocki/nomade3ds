@@ -1,12 +1,19 @@
 CXX ?= g++
-SRC = $(addprefix ../source/core/,text.cpp url.cpp html.cpp css.cpp document.cpp layout.cpp)
+CC ?= gcc
+SRC = $(addprefix ../source/core/,text.cpp url.cpp html.cpp css.cpp document.cpp layout.cpp script.cpp)
+QJS = ../third_party/quickjs
+QOBJ = $(patsubst $(QJS)/%.c,obj/%.o,$(wildcard $(QJS)/*.c))
 
 test: test_core
 	./test_core
 
-test_core: test_core.cpp $(SRC) $(wildcard ../source/core/*.hpp)
-	$(CXX) -std=gnu++17 -g -O1 -Wall -fsanitize=address,undefined -fno-sanitize-recover=all test_core.cpp $(SRC) -o $@
+obj/%.o: $(QJS)/%.c
+	@mkdir -p obj
+	$(CC) -O1 -g -w -D_GNU_SOURCE -c $< -o $@
+
+test_core: test_core.cpp $(SRC) $(QOBJ) $(wildcard ../source/core/*.hpp)
+	$(CXX) -std=gnu++17 -g -O1 -Wall -fsanitize=address,undefined -fno-sanitize-recover=all -I$(QJS) test_core.cpp $(SRC) $(QOBJ) -o $@ -lm -lpthread
 
 clean:
-	rm -f test_core
+	rm -rf test_core obj
 .PHONY: test clean

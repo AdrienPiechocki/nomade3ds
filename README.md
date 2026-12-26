@@ -1,6 +1,6 @@
 # Nomade3DS
 
-Navigateur web homebrew pour Nintendo 3DS, sans JavaScript.
+Navigateur web homebrew pour Nintendo 3DS, avec un JavaScript limité (désactivé par défaut).
 
 ## Installation
 
@@ -43,7 +43,10 @@ Le texte copié se colle avec le bouton « Coller » du clavier.
 
 ## Limites
 
-- Pas de JavaScript : les sites qui en dépendent restent vides.
+- JavaScript limité (Paramètres → JavaScript, désactivé par défaut) : menus, boutons,
+  contenus simples. Les sites bâtis avec React, Vue, etc. restent vides : pas de
+  requêtes réseau depuis les scripts (`fetch`, `XMLHttpRequest`), pas de modules, de canvas
+  ni d'animations. Un script trop long ou trop gourmand est interrompu.
 - TLS 1.2 au maximum (mbedTLS 2.28) : un site exigeant TLS 1.3 est refusé.
 - CSS partiel. Pris en charge : marges, bordures, largeurs, flottants,
   `inline-block`, flexbox, grille simple, variables et `calc()`. Non pris en charge :
@@ -89,3 +92,13 @@ tête de `host/sim.cpp`). Le rendu citro2d (`source/platform/3ds/`) n'est pas
 couvert par le simulateur.
 
 `romfs/cacert.pem` est le paquet de certificats racine de Mozilla (certifi).
+
+## Historique
+
+Menu → Historique : les 100 dernières pages, gardées dans `history.txt` sur la carte SD.
+La croix retire une entrée ; « Effacer les cookies et l'historique » (Paramètres) vide tout.
+
+## Composants tiers
+
+JavaScript : moteur [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.10.1, licence MIT
+(`third_party/quickjs/LICENSE`).

@@ -10,6 +10,7 @@ struct LoadRequest {
     std::string postData;
     std::string internalHtml;  // pour les pages about:
     LayoutOptions layout;
+    bool scripts = false;
 };
 
 class Loader {

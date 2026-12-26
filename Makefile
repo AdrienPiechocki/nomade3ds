@@ -13,10 +13,10 @@ include $(DEVKITARM)/3ds_rules
 
 TARGET      := nomade3ds
 BUILD       := build
-SOURCES     := source/core source/ui source/platform/3ds
+SOURCES     := source/core source/ui source/platform/3ds third_party/quickjs
 ROMFS       := romfs
 APP_TITLE   := Nomade3DS
-APP_DESCRIPTION := Web browser without JavaScript
+APP_DESCRIPTION := Lightweight web browser
 APP_AUTHOR  := Nomade
 
 ARCH    := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
@@ -35,8 +35,9 @@ export VPATH   := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
 export DEPSDIR := $(CURDIR)/$(BUILD)
 CPPFILES       := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 export LD      := $(CXX)
-export OFILES  := $(CPPFILES:.cpp=.o)
-export INCLUDE := $(foreach dir,$(LIBDIRS),-I$(dir)/include) -I$(CURDIR)/$(BUILD)
+export CFILES  := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+export OFILES  := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o)
+export INCLUDE := $(foreach dir,$(LIBDIRS),-I$(dir)/include) -I$(CURDIR)/$(BUILD) -I$(CURDIR)/third_party/quickjs
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 export APP_ICON := $(TOPDIR)/meta/icon.png
 export _3DSXDEPS := $(OUTPUT).smdh
@@ -54,6 +55,9 @@ else
 
 $(OUTPUT).3dsx: $(OUTPUT).elf $(_3DSXDEPS)
 $(OUTPUT).elf: $(OFILES)
+# Moteur JavaScript : code repris tel quel (int32_t est un « long » sur ARM).
+$(CFILES:.c=.o): CFLAGS += -w -D_GNU_SOURCE -Wno-incompatible-pointer-types
+
 -include $(DEPSDIR)/*.d
 
 endif

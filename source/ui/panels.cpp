@@ -6,6 +6,7 @@
 #include "../core/url.hpp"
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 namespace {
 const float kRow = 34, kHeader = 30;
@@ -33,6 +34,8 @@ std::vector<App::Row> App::rows() {
                      [this] { openPanel(Panel::Tabs); panelSel_ = current_; }, nullptr});
         r.push_back({tr("Favoris", "Bookmarks"), std::to_string(store_.bookmarks.size()),
                      [this] { openPanel(Panel::Bookmarks); }, nullptr});
+        r.push_back({tr("Historique", "History"), std::to_string(store_.history.size()),
+                     [this] { openPanel(Panel::History); }, nullptr});
         r.push_back({tr("Paramètres", "Settings"), "", [this] { openPanel(Panel::Settings); }, nullptr});
         r.push_back({tr("Quitter", "Quit"), "", [this] { quit_ = true; }, nullptr});
         break;
@@ -65,6 +68,23 @@ std::vector<App::Row> App::rows() {
                          [this, u] { panel_ = Panel::None; navigate(tab(), u, true); },
                          [this, i] { store_.bookmarks.erase(store_.bookmarks.begin() + i); store_.saveBookmarks(); }});
         }
+        break;
+    }
+    case Panel::History: {
+        for (size_t i = 0; i < store_.history.size(); i++) {
+            const Visit& v = store_.history[i];
+            char when[24] = "";
+            time_t t = v.time;
+            if (const struct tm* m = localtime(&t))
+                strftime(when, sizeof when, language() == kEnglish ? "%m/%d %H:%M" : "%d/%m %H:%M", m);
+            std::string u = v.url;
+            r.push_back({v.title.empty() ? v.url : v.title, when,
+                         [this, u] { panel_ = Panel::None; navigate(tab(), u, true); },
+                         [this, i] { store_.history.erase(store_.history.begin() + i); store_.saveHistory(); }});
+        }
+        if (!r.empty())
+            r.push_back({tr("Effacer tout l'historique", "Clear all history"), "",
+                         [this] { store_.history.clear(); store_.saveHistory(); }, nullptr});
         break;
     }
     case Panel::Settings: {
@@ -102,6 +122,10 @@ std::vector<App::Row> App::rows() {
         r.push_back({tr("Styles des sites", "Site styles"), s.styles ? tr("Oui", "Yes") : tr("Non", "No"), [this] {
             store_.settings.styles = !store_.settings.styles; store_.saveSettings();
             toast(tr("Rechargez la page pour appliquer", "Reload the page to apply")); }, nullptr});
+        r.push_back({"JavaScript", s.scripts ? tr("Oui (limité)", "Yes (limited)") : tr("Non", "No"), [this] {
+            store_.settings.scripts = !store_.settings.scripts;
+            store_.saveSettings();
+            toast(tr("Rechargez la page pour appliquer", "Reload the page to apply")); }, nullptr});
         r.push_back({tr("Vitesse de défilement", "Scroll speed"), speeds[s.scrollSpeed],
                      [this, cycle] { cycle(store_.settings.scrollSpeed, 3, 0); }, nullptr});
         r.push_back({tr("Onglets maximum", "Maximum tabs"), std::to_string(s.maxTabs),
@@ -114,6 +138,8 @@ std::vector<App::Row> App::rows() {
                 t->history.assign(1, e);
                 t->pos = 0;
             }
+            store_.history.clear();
+            store_.saveHistory();
             clipboard_.clear();
             toast(tr("Données effacées", "Data cleared"));
         }, nullptr});
@@ -140,7 +166,8 @@ void App::updatePanel(const Input& in) {
     std::vector<Row> list = rows();
     int n = list.size();
     auto goBack = [this] {
-        if (panel_ == Panel::Tabs || panel_ == Panel::Bookmarks || panel_ == Panel::Settings) openPanel(Panel::Menu);
+        if (panel_ == Panel::Tabs || panel_ == Panel::Bookmarks || panel_ == Panel::Settings ||
+            panel_ == Panel::History) openPanel(Panel::Menu);
         else panel_ = Panel::None;
     };
     if (in.down & kB) { goBack(); return; }

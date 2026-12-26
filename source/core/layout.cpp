@@ -93,6 +93,7 @@ public:
     }
 
 private:
+    const Node* cur_ = nullptr;
     bool full() const { return d_.items.size() >= kMaxItems; }
 
     const Style& styleOf(const Node& n, const Style& parent) {
@@ -113,13 +114,21 @@ private:
         if (s.display == Display::None) return;
         if (const std::string* id = n.attr("id")) d_.anchors.emplace(*id, y_);
         const std::string& t = n.tag;
+        struct Current {  // élément auquel rattacher ce qui est dessiné
+            const Node*& slot;
+            const Node* before;
+            ~Current() { slot = before; }
+        } current{cur_, cur_};
+        cur_ = &n;
         bool noLink = false;
         if (t == "a") {
             if (const std::string* name = n.attr("name")) d_.anchors.emplace(*name, y_);
             if (const std::string* href = n.attr("href")) {
                 std::string u = url::resolve(d_.url, *href);
-                if (url::isLoadable(u)) { ctx.link = d_.links.size(); d_.links.push_back(u); }
-                else noLink = true;
+                if (url::isLoadable(u) || (d_.script && href->compare(0, 11, "javascript:") == 0)) {
+                    if (!url::isLoadable(u)) u = *href;
+                    ctx.link = d_.links.size(); d_.links.push_back(u);
+                } else noLink = true;
             }
         }
         if ((t == "html" || t == "body") && s.background) d_.background = s.background;
@@ -177,6 +186,7 @@ private:
 
     void rect(float x, float y, float w, float h, Color c) {
         Item it;
+        it.node = cur_;
         it.x = x; it.y = y; it.w = w; it.h = h; it.color = c;
         d_.items.push_back(it);
     }
@@ -369,6 +379,7 @@ private:
 
     Item textItem(const std::string& word, const Style& s, const Ctx& ctx) const {
         Item it;
+        it.node = cur_;
         it.type = ItemType::Text;
         it.text = word;
         it.size = s.size;
@@ -570,6 +581,7 @@ private:
         if (w > max) { h *= max / w; w = max; }
         if (w < 2 || h < 2) return;
         Item it;
+        it.node = cur_;
         it.type = ItemType::Image;
         it.ref = found->second;
         it.link = ctx.link;
@@ -605,6 +617,7 @@ private:
         if (c.type == ControlType::Hidden || c.type == ControlType::Button) return;
         float avail = right_ - left_;
         Item it;
+        it.node = cur_;
         it.type = ItemType::Control;
         it.ref = index;
         it.link = ctx.link;

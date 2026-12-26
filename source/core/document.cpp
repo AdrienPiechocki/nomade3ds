@@ -111,5 +111,26 @@ struct Collector {
 
 void Document::collect() {
     Collector c{*this, {}, url};
+    // Les images déjà connues gardent leur rang : le chargement les désigne ainsi.
+    for (size_t i = 0; i < images.size(); i++) c.imageByUrl.emplace(images[i].url, int(i));
     if (dom) c.walk(*dom, -1);
+}
+
+void Document::refresh() {
+    std::vector<Control> old;
+    old.swap(controls);
+    controlIndex.clear();
+    imageIndex.clear();
+    forms.clear();
+    styleCache.clear();
+    collect();
+    for (const Control& o : old) {
+        auto it = controlIndex.find(o.node);
+        if (it == controlIndex.end()) continue;
+        Control& k = controls[it->second];
+        if (k.type != o.type) continue;
+        if (k.type != ControlType::Submit && k.type != ControlType::Button) k.value = o.value;
+        k.checked = o.checked;
+        if (o.selected < int(k.options.size())) k.selected = o.selected;
+    }
 }

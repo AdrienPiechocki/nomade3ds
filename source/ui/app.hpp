@@ -28,7 +28,7 @@ private:
         bool imagesPending = false;
         int lastUsed = 0;
     };
-    enum class Panel { None, Menu, Tabs, Bookmarks, Settings, Choices };
+    enum class Panel { None, Menu, Tabs, Bookmarks, Settings, Choices, History };
     struct Row {
         std::string label, detail;
         std::function<void()> action, remove;
@@ -51,6 +51,8 @@ private:
     void retire(std::unique_ptr<Loader> l);
     void poll();
     void relayout(Tab& t);
+    void applyScript(Tab& t);             // effets demandés par la page
+    bool pageEvent(const Node* n, const char* type);
     void discardBackgroundPages();
     LayoutOptions layoutOptions() const;
     std::string homeHtml() const;

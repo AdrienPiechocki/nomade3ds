@@ -12,6 +12,10 @@ const SearchEngine kEngines[] = {
 };
 const int kEngineCount = 3;
 
+namespace {
+const size_t kMaxHistory = 100;
+}
+
 SearchEngine searchEngine(int i) {
     SearchEngine e = kEngines[i];
     if (i == 2 && language() == kEnglish) e = {"Wikipedia", "https://en.wikipedia.org/w/index.php", "search"};
@@ -56,6 +60,7 @@ Storage::Storage(const std::string& dir) : dir_(dir) {
         else if (k == "images") settings.images = n != 0;
         else if (k == "styles") settings.styles = n != 0;
         else if (k == "dark") settings.dark = n != 0;
+        else if (k == "scripts") settings.scripts = n != 0;
         else if (k == "textSize") settings.textSize = std::max(0, std::min(n, 2));
         else if (k == "maxTabs") settings.maxTabs = std::max(2, std::min(n, 8));
         else if (k == "scrollSpeed") settings.scrollSpeed = std::max(0, std::min(n, 2));
@@ -65,6 +70,11 @@ Storage::Storage(const std::string& dir) : dir_(dir) {
     for (const std::string& l : readLines(dir_ + "/bookmarks.txt")) {
         size_t t = l.find('\t');
         if (t != std::string::npos) bookmarks.push_back({l.substr(0, t), l.substr(t + 1)});
+    }
+    for (const std::string& l : readLines(dir_ + "/history.txt")) {
+        size_t a = l.find('\t'), b = a == std::string::npos ? a : l.find('\t', a + 1);
+        if (b != std::string::npos && history.size() < kMaxHistory)
+            history.push_back({atoll(l.c_str()), l.substr(a + 1, b - a - 1), l.substr(b + 1)});
     }
 }
 
@@ -76,6 +86,7 @@ void Storage::saveSettings() const {
     put("images", s.images);
     put("styles", s.styles);
     put("dark", s.dark);
+    put("scripts", s.scripts);
     put("textSize", s.textSize);
     put("maxTabs", s.maxTabs);
     put("scrollSpeed", s.scrollSpeed);
@@ -87,4 +98,26 @@ void Storage::saveBookmarks() const {
     std::string o;
     for (const Bookmark& b : bookmarks) o += b.url + "\t" + b.title + "\n";
     writeFile(dir_ + "/bookmarks.txt", o);
+}
+
+void Storage::visit(const std::string& url, const std::string& title, long long time) {
+    // Une ligne par visite : une adresse trop longue ne se relirait pas en entier.
+    if (url.size() > 1600 || url.find_first_of("\t\r\n") != std::string::npos) return;
+    std::string name = title.substr(0, 200);
+    for (char& c : name)
+        if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+    for (size_t i = 0; i < history.size(); i++)
+        if (history[i].url == url) {
+            history.erase(history.begin() + i);
+            break;
+        }
+    history.insert(history.begin(), {time, url, name});
+    if (history.size() > kMaxHistory) history.resize(kMaxHistory);
+    saveHistory();
+}
+
+void Storage::saveHistory() const {
+    std::string o;
+    for (const Visit& v : history) o += std::to_string(v.time) + "\t" + v.url + "\t" + v.title + "\n";
+    writeFile(dir_ + "/history.txt", o);
 }

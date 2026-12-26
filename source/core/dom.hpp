@@ -30,4 +30,7 @@ struct Node {
 };
 
 // Analyseur HTML tolérant. La racine a le tag "#document".
-std::unique_ptr<Node> parseHtml(const std::string& html);
+// scripts : garde le contenu des <script> et ignore les <noscript>.
+std::unique_ptr<Node> parseHtml(const std::string& html, bool scripts = false);
+// Morceau de page (innerHTML) : sans <html> ni <body> ajoutés.
+std::unique_ptr<Node> parseFragment(const std::string& html);

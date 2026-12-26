@@ -3,10 +3,12 @@
 #include "app.hpp"
 #include "layout_const.hpp"
 #include "../core/http.hpp"
+#include "../core/script.hpp"
 #include "../core/text.hpp"
 #include "../core/url.hpp"
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 using namespace ui;
 
@@ -58,6 +60,7 @@ void App::load(Tab& t, const std::string& url, bool post, const std::string& pos
     r.post = post;
     r.postData = postData;
     r.layout = layoutOptions();
+    r.scripts = store_.settings.scripts;
     if (url == "about:home") r.internalHtml = homeHtml();
     else if (text::startsWith(url, "about:")) r.internalHtml = std::string("<title>") + tr("Page vide", "Blank page") + "</title>";
     t.loader.reset(new Loader(std::move(r), pf_));
@@ -205,6 +208,30 @@ void App::relayout(Tab& t) {
     if (&t == &tab()) { clearSelection(); clampView(); }
 }
 
+// Met à jour l'affichage après l'exécution de JavaScript.
+void App::applyScript(Tab& t) {
+    std::shared_ptr<Document> d = t.doc;
+    if (!d || !d->script) return;
+    std::string message = d->script->takeMessage();
+    if (!message.empty()) toast(message);
+    if (d->script->takeDirty()) {
+        d->refresh();
+        relayout(t);
+    }
+    std::string next = d->script->takeNavigation();
+    // Seulement après une action ou depuis la page affichée.
+    if (!next.empty() && &t == &tab()) navigate(t, next, next != d->url);
+}
+
+// Faux : la page a traité elle-même l'action (ou a changé de page).
+bool App::pageEvent(const Node* n, const char* type) {
+    std::shared_ptr<Document> d = tab().doc;
+    if (!d || !d->script || !n) return true;
+    bool allowed = d->script->event(n, type);
+    applyScript(tab());
+    return allowed && tab().doc == d && !tab().loader;
+}
+
 void App::poll() {
     for (auto& tp : tabs_) {
         Tab& t = *tp;
@@ -215,12 +242,22 @@ void App::poll() {
             t.x = 0;
             t.y = 0;
             if (t.pos >= 0) t.history[t.pos].url = d->url;
+            if (!text::startsWith(d->url, "about:")) store_.visit(d->url, d->title, time(nullptr));
             if (&t == &tab()) {
                 clearSelection();
                 velX_ = velY_ = 0;
                 if (!t.anchor.empty()) scrollTo(t.anchor);
                 else if (t.restoreY > 0) t.y = t.restoreY;
                 clampView();
+                // Redirection par script dès l'arrivée : la page est remplacée dans
+                // l'historique, sinon « précédent » y renverrait sans fin.
+                if (d->script) {
+                    std::string next = d->script->takeNavigation();
+                    if (!next.empty() && next != d->url) {
+                        navigate(t, next, false);
+                        continue;
+                    }
+                }
             }
         }
         for (auto& img : t.loader->takeImages()) {
@@ -236,6 +273,13 @@ void App::poll() {
             t.imagesPending = false;
         }
         if (done && !t.imagesPending) t.loader.reset();
+    }
+    // Minuteries de la page affichée ; rien pendant un geste.
+    Tab& shown = tab();
+    if (shown.doc && shown.doc->script && !touching_ && panel_ == Panel::None) {
+        shown.doc->script->tick();
+        // Une remise en forme au plus deux fois par seconde.
+        if (frame_ % 30 == 0) applyScript(shown);
     }
     for (size_t i = 0; i < retired_.size();) {
         if (retired_[i]->done()) retired_.erase(retired_.begin() + i);
@@ -321,7 +365,33 @@ void App::submit(int form, int button) {
         if (!data.empty()) data += '&';
         data += url::encode(c.name) + "=" + url::encode(v);
     }
-    const Form& f = d->forms[form];
+    if (d->script) {
+        const Node* node = button >= 0 ? d->controls[button].node : nullptr;
+        for (const Control& c : d->controls)
+            if (c.form == form && !node) node = c.node;
+        while (node && node->tag != "form") node = node->parent;
+        // La page peut annuler l'envoi, puis elle a pu changer des champs.
+        if (node) {
+            std::shared_ptr<Document> before = tab().doc;
+            if (!pageEvent(node, "submit") || tab().doc != before) return;
+            if (form >= int(d->forms.size())) return;
+            data.clear();
+            for (size_t i = 0; i < d->controls.size(); i++) {
+                const Control& c = d->controls[i];
+                if (c.form != form || c.name.empty() || c.type == ControlType::Button) continue;
+                if (c.type == ControlType::Submit && int(i) != button) continue;
+                if ((c.type == ControlType::Checkbox || c.type == ControlType::Radio) && !c.checked) continue;
+                std::string v = c.value;
+                if (c.type == ControlType::Select) {
+                    if (c.options.empty()) continue;
+                    v = c.options[c.selected].first;
+                }
+                if (!data.empty()) data += '&';
+                data += url::encode(c.name) + "=" + url::encode(v);
+            }
+        }
+    }
+    const Form f = d->forms[form];
     if (f.post) {
         std::string action = url::withoutFragment(f.action);
         navigate(tab(), action, true, true, data);
@@ -332,35 +402,65 @@ void App::submit(int form, int button) {
 }
 
 void App::activateControl(int index) {
-    Document* d = doc();
+    std::shared_ptr<Document> d = tab().doc;
+    if (!d) return;
+    const Node* node = d->controls[index].node;
+    // La page peut modifier la liste des contrôles : on retrouve le nôtre.
+    auto find = [&]() -> Control* {
+        auto it = d->controlIndex.find(node);
+        return tab().doc == d && it != d->controlIndex.end() ? &d->controls[it->second] : nullptr;
+    };
+    auto event = [&](const char* type) {
+        if (d->script && tab().doc == d) pageEvent(node, type);
+    };
     Control& c = d->controls[index];
     switch (c.type) {
-    case ControlType::Checkbox: c.checked = !c.checked; break;
+    case ControlType::Checkbox:
     case ControlType::Radio:
-        for (Control& o : d->controls)
-            if (o.type == ControlType::Radio && o.form == c.form && o.name == c.name) o.checked = false;
-        c.checked = true;
+        if (c.type == ControlType::Checkbox) c.checked = !c.checked;
+        else {
+            for (Control& o : d->controls)
+                if (o.type == ControlType::Radio && o.form == c.form && o.name == c.name) o.checked = false;
+            c.checked = true;
+        }
+        event("click");
+        event("input");
+        event("change");
         break;
-    case ControlType::Submit: submit(c.form, index); break;
+    case ControlType::Submit:
+        if (!pageEvent(node, "click")) break;
+        if (Control* k = find()) submit(k->form, k - d->controls.data());
+        break;
+    case ControlType::Button: pageEvent(node, "click"); break;
     case ControlType::Select:
-        choiceControl_ = index;
-        openPanel(Panel::Choices);
+        event("click");
+        if (Control* k = find()) {
+            choiceControl_ = k - d->controls.data();
+            openPanel(Panel::Choices);
+        }
         break;
     default: {
+        event("click");
+        Control* k = find();
+        if (!k) return;
         std::string out;
-        bool password = c.type == ControlType::Password;
-        if (!pf_.keyboard(c.label.empty() ? c.name : c.label, c.value, password, clipboard_, out)) return;
-        c.value = out;
+        bool password = k->type == ControlType::Password;
+        if (!pf_.keyboard(k->label.empty() ? k->name : k->label, k->value, password, clipboard_, out)) return;
+        k->value = out;
+        event("input");
+        event("change");
+        k = find();
+        if (!k) return;
         // Comme la touche Entrée : un formulaire à champ unique part aussitôt.
         int fields = 0, button = -1;
         for (size_t i = 0; i < d->controls.size(); i++) {
             const Control& o = d->controls[i];
-            if (o.form != c.form) continue;
+            if (o.form != k->form) continue;
             if (o.type == ControlType::Text || o.type == ControlType::Password ||
                 o.type == ControlType::TextArea) fields++;
             if (o.type == ControlType::Submit && button < 0) button = i;
         }
-        if (c.type == ControlType::Text && fields == 1 && c.form >= 0) submit(c.form, button);
+        if (k->type == ControlType::Text && fields == 1 && k->form >= 0) submit(k->form, button);
     }
     }
 }
@@ -371,16 +471,28 @@ void App::tap(float px, float py) {
     if (!d) return;
     float best = 7 / tab().zoom;
     const Item* hit = nullptr;
+    Script* js = d->script.get();
     for (const Item& it : d->items) {
-        if (it.link < 0 && it.type != ItemType::Control) continue;
+        bool target = it.link >= 0 || it.type == ItemType::Control;
+        if (!target && !js) continue;
         float dx = std::max({it.x - px, 0.0f, px - (it.x + it.w)});
         float dy = std::max({it.y - py, 0.0f, py - (it.y + it.h)});
         float dist = std::sqrt(dx * dx + dy * dy);
-        if (dist < best) { best = dist; hit = &it; if (dist == 0) break; }
+        if (dist >= best || (!target && !js->clickable(it.node))) continue;
+        best = dist;
+        hit = &it;
+        if (dist == 0 && it.type != ItemType::Rect) break;
     }
     if (!hit) return;
-    if (hit->type == ItemType::Control) activateControl(hit->ref);
-    else navigate(tab(), d->links[hit->link], true);
+    if (hit->type == ItemType::Control) { activateControl(hit->ref); return; }
+    // Copies : l'événement peut remettre la page en forme.
+    std::string link = hit->link >= 0 ? d->links[hit->link] : "";
+    std::shared_ptr<Document> keep = tab().doc;
+    if (!pageEvent(hit->node, "click") || link.empty()) return;
+    if (text::startsWith(link, "javascript:")) {
+        keep->script->eval(url::decode(link.substr(11)));
+        applyScript(tab());
+    } else navigate(tab(), link, true);
 }
 
 int App::textItemAt(float px, float py) const {

@@ -265,7 +265,8 @@ void App::drawPanel(Canvas& c) {
     }
     const char* title = panel_ == Panel::Menu ? "Menu" : panel_ == Panel::Tabs ? tr("Onglets", "Tabs")
                       : panel_ == Panel::Bookmarks ? tr("Favoris", "Bookmarks")
-                      : panel_ == Panel::Settings ? tr("Paramètres", "Settings") : tr("Choisir", "Choose");
+                      : panel_ == Panel::Settings ? tr("Paramètres", "Settings")
+                      : panel_ == Panel::History ? tr("Historique", "History") : tr("Choisir", "Choose");
     c.rect(0, 0, 320, kHeader, th.bar);
     c.triangle(10, 15, 19, 8, 19, 22, th.barText);
     c.text(title, 34, 6, 15, th.barText, true, false);

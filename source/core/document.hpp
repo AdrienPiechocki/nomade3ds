@@ -23,6 +23,7 @@ struct Item {
     int link = -1;    // index dans Document::links
     int ref = -1;     // contrôle ou image
     std::string text;
+    const Node* node = nullptr;  // élément d'origine, pour les événements JavaScript
 };
 
 enum class ControlType : uint8_t { Text, Password, Checkbox, Radio, Submit, Button, Hidden, Select, TextArea };
@@ -48,6 +49,8 @@ struct LayoutOptions {
     bool showImages = true;
 };
 
+class Script;
+
 struct Document {
     std::string url, title;
     std::unique_ptr<Node> dom;
@@ -71,4 +74,11 @@ struct Document {
     std::unordered_map<const Node*, Style> styleCache;
     float styleBase = 0;
     bool styleAuthor = false;
+
+    // Après une modification par JavaScript : relit contrôles et images.
+    // Les champs gardent ce qui a été saisi.
+    void refresh();
+    // Nœuds retirés de la page mais encore tenus par les scripts.
+    std::vector<std::unique_ptr<Node>> detached;
+    std::shared_ptr<Script> script;  // en dernier : détruit avant la page
 };

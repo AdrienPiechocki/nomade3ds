@@ -1,4 +1,5 @@
 #include "url.hpp"
+#include <cstdlib>
 #include "text.hpp"
 #include <cctype>
 #include <vector>
@@ -92,5 +93,16 @@ std::string fromInput(const std::string& inputIn, const std::string& searchPrefi
 bool isLoadable(const std::string& u) {
     std::string s = schemeOf(u);
     return s == "http" || s == "https" || s == "about";
+}
+
+std::string decode(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '%' && i + 2 < s.size() && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
+            o += char(strtol(s.substr(i + 1, 2).c_str(), nullptr, 16));
+            i += 2;
+        } else o += s[i];
+    }
+    return o;
 }
 }

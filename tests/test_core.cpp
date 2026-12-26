@@ -1,5 +1,6 @@
 // Tests du moteur (sans interface) : « make -C tests ».
 #include "../source/core/document.hpp"
+#include "../source/core/script.hpp"
 #include "../source/core/text.hpp"
 #include "../source/core/url.hpp"
 #include <cassert>
@@ -22,6 +23,33 @@ static std::unique_ptr<Document> render(const std::string& html, const std::stri
     d->collect();
     d->layout(LayoutOptions(), fm);
     return d;
+}
+// Page avec ses scripts exécutés, comme au chargement.
+static std::unique_ptr<Document> runScripts(const std::string& html, const std::string& css = "") {
+    std::unique_ptr<Document> d(new Document);
+    d->url = "http://exemple.fr/a/b.html";
+    d->dom = parseHtml(html, true);
+    d->css.add(css, 400);
+    d->collect();
+    std::vector<std::pair<Node*, std::string>> code;
+    std::vector<Node*> todo{d->dom.get()};
+    while (!todo.empty()) {
+        Node* n = todo.back();
+        todo.pop_back();
+        if (n->tag == "script") code.emplace_back(n, n->textContent());
+        for (size_t i = n->children.size(); i--;) todo.push_back(n->children[i].get());
+    }
+    d->script = std::make_shared<Script>(*d);
+    d->script->load(code, nullptr);
+    if (d->script->takeDirty()) d->refresh();
+    d->layout(LayoutOptions(), fm);
+    return d;
+}
+static const Node* find(const Node* n, const std::string& id) {
+    if (n->get("id") == id) return n;
+    for (const auto& c : n->children)
+        if (const Node* f = find(c.get(), id)) return f;
+    return nullptr;
 }
 static std::string words(const Document& d) {
     std::string s;
@@ -108,5 +136,49 @@ int main() {
         for (int k = rng() % 80; k > 0; k--) c += bits[rng() % (sizeof bits / sizeof *bits)];
         render(h, c);
     }
+    auto shows = [](const std::string& html, const std::string& expected) {
+        auto d = runScripts(html);
+        std::string got = words(*d);
+        if (got != expected)
+            fprintf(stderr, "attendu '%s', obtenu '%s' (%s)\n", expected.c_str(), got.c_str(), d->script->lastError().c_str());
+        assert(got == expected);
+    };
+    shows("<p id=a>non</p><script>document.getElementById('a').textContent = 'oui';</script>", "oui ");
+    shows("<script>document.write('<p>ecrit</p>')</script><p>apres</p>", "ecrit apres ");
+    shows("<noscript>sans</noscript><ul id=l></ul><script>for (const x of [1,2]) { const li = document.createElement('li');"
+          "li.textContent = `n${x}`; document.querySelector('#l').appendChild(li); }</script>", "• n1 • n2 ");
+    shows("<div class='b x'>a</div><p>b</p><script>const e = document.querySelector('body > div.x');"
+          "e.style.display = 'none'; e.nextElementSibling.classList.add('k');"
+          "document.querySelector('p.k').innerHTML += '<b>c</b>';</script>", "b c ");
+    shows("<p id=a></p><script>window.addEventListener('load', () => setTimeout(() => a_(), 10));"
+          "function a_() { document.body.querySelector('[id=a]').append('tard'); }</script>", "tard ");
+    shows("<p>reste</p><script>while (true) {}</script>", "reste ");
+    shows("<p>reste</p><script>const t = []; while (true) t.push(new Array(1000).fill('x'.repeat(100) + t.length));</script>", "reste ");
+    shows("<p>reste</p><script>function f() { f(); } f();</script><script>)(</script>", "reste ");
+    shows("<p>reste</p><script>let d = document.body; for (let i = 0; i < 1000; i++) d = d.appendChild(document.createElement('div'));"
+          "document.body.innerHTML = document.body.innerHTML; const p = document.querySelector('p'); p.appendChild(document.body);</script>", "reste ");
+
+    shows("<p id=a></p><script>const u = new URL('c?x=1&y=a+b#h', location.href);"
+          "a_ = document.getElementById('a'); a_.textContent = u.pathname + ' ' + u.searchParams.get('y');</script>", "/a/c a b ");
+    {
+        auto d = runScripts("<div id=menu hidden>contenu</div><div id=b>voir plus</div><a id=l href=/x>lien</a>"
+                            "<input id=i value=un><input type=checkbox id=c><script>"
+                            "const $ = i => document.getElementById(i);"
+                            "$('b').addEventListener('click', () => { $('menu').hidden = false; });"
+                            "$('l').onclick = e => { e.preventDefault(); $('i').value += ' deux'; };</script>");
+        Script& js = *d->script;
+        assert(js.clickable(find(d->dom.get(), "b")) && !js.clickable(find(d->dom.get(), "menu")));
+        assert(words(*d).find("contenu") == std::string::npos);
+        assert(js.event(find(d->dom.get(), "b"), "click") && js.takeDirty());
+        d->controls[1].checked = true;
+        d->refresh();
+        d->layout(LayoutOptions(), fm);
+        assert(words(*d).find("contenu") != std::string::npos && d->controls[1].checked);
+        assert(!js.event(find(d->dom.get(), "l"), "click"));
+        assert(d->controls[0].value == "un deux" && js.errors() == 0);
+        js.eval("location.href = 'c.html'; alert('salut')");
+        assert(js.takeNavigation() == "http://exemple.fr/a/c.html" && js.takeMessage() == "salut");
+    }
+
     puts("Tests du moteur : OK");
 }
